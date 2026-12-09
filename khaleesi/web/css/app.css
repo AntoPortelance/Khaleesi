@@ -1269,3 +1269,118 @@ fieldset.field > legend {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
+
+/* Visualization tabs */
+
+.graph-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.graph-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.graph-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.graph-card {
+  padding: 14px 16px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.graph-head {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.graph-name {
+  margin: 0;
+  font: 700 15px var(--font-data);
+}
+
+.graph-side {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.graph-value {
+  font: 700 20px var(--font-data);
+}
+
+.graph-value[data-tone='ok'] {
+  color: var(--active);
+}
+
+.graph-value[data-tone='alarm'] {
+  color: var(--danger);
+}
+
+.graph-value[data-tone='invalid'] {
+  color: var(--warning);
+}
+
+.graph-value[data-tone='none'] {
+  color: var(--muted);
+}
+
+.graph-remove {
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.graph-remove:hover {
+  color: var(--text);
+}
+
+.graph-plot {
+  display: block;
+  width: 100%;
+  height: 170px;
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.graph-grid {
+  stroke: var(--line);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.graph-range {
+  fill: var(--range-fill);
+  stroke: none;
+}
+
+.graph-line {
+  stroke: var(--wine-ink);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.graph-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}

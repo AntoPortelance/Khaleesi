@@ -34,6 +34,7 @@ def test_wrong_password_and_unknown_user_get_the_same_answer(anonymous: TestClie
         ("DELETE", "/api/actuators/some-id"),
         ("POST", "/api/actuators/some-id/command"),
         ("GET", "/api/devices"),
+        ("GET", "/api/readings"),
         ("POST", "/api/sensors"),
         ("PATCH", "/api/sensors/some-id"),
         ("DELETE", "/api/sensors/some-id"),
