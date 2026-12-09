@@ -47,9 +47,9 @@ def test_devices_are_written_to_the_json_file(client: TestClient, settings: Sett
     assert stored["actuators"][0]["id"] == valve["id"]
     assert stored["actuators"][0]["state"] == "OPEN"
     assert stored["actuators"][0]["updated_by"] == "alice"
-    assert stored["sensors"] == [
-        {"id": sensor["id"], "name": "PT-1", "kind": "analog", "x": 0.2, "y": 0.3}
-    ]
+    assert [
+        (item["id"], item["name"], item["kind"], item["x"], item["y"]) for item in stored["sensors"]
+    ] == [(sensor["id"], "PT-1", "analog", 0.2, 0.3)]
 
 
 def test_devices_survive_a_restart(client: TestClient, settings: Settings) -> None:

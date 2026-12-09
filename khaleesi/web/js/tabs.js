@@ -6,9 +6,15 @@ const byId = (id) => document.getElementById(id);
 const ICONS = {
   control: 'M3 5h14v10H3zM7 5v10M3 10h4',
   data: 'M3 16h14M5 13l3-4 3 2 4-6',
+  visualization: 'M3 17h14M5 14V9M9 14V5M13 14V8M17 14V3',
   checklist: 'M4 5l2 2 3-3M4 11l2 2 3-3M11 6h6M11 12h6',
 };
-const DEFAULT_NAMES = { control: 'Control', data: 'Live data', checklist: 'Checklist' };
+const DEFAULT_NAMES = {
+  control: 'Control',
+  data: 'Live data',
+  visualization: 'Visualization',
+  checklist: 'Checklist',
+};
 
 function icon(type) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');

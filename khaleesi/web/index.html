@@ -31,6 +31,12 @@
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16h14M5 13l3-4 3 2 4-6" /></svg>
             <span><b>Data</b><small>Live values of every sensor</small></span>
           </button>
+          <button class="menu-item" role="menuitem" data-type="visualization">
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M3 17h14M5 14V9M9 14V5M13 14V8M17 14V3" />
+            </svg>
+            <span><b>Visualization</b><small>Graphs of the last 5 minutes</small></span>
+          </button>
           <button class="menu-item" role="menuitem" data-type="checklist">
             <svg viewBox="0 0 20 20" aria-hidden="true">
               <path d="M4 5l2 2 3-3M4 11l2 2 3-3M11 6h6M11 12h6" />
@@ -165,6 +171,27 @@
         </table>
         <p id="data-empty" class="empty-tab muted">No sensors yet. Add them on a control tab.</p>
         <p class="field-hint">Recorded tests will appear here once measurements are stored.</p>
+      </section>
+
+      <!-- Visualization tabs -->
+      <section id="view-visualization" class="view" hidden>
+        <div class="page-head">
+          <div>
+            <h2>Visualization</h2>
+            <p class="muted">Graphs of the last 5 minutes of the sensors you choose.</p>
+          </div>
+          <div class="graph-actions">
+            <form id="graph-form" class="graph-form" hidden>
+              <select id="graph-sensor" aria-label="Sensor" required></select>
+              <button type="submit" class="button button-primary">Add</button>
+              <button id="graph-cancel" type="button" class="button">Cancel</button>
+            </form>
+            <button id="graph-add" class="button button-primary">Add graph</button>
+            <button id="graph-clear" class="button button-ghost">Clear graphs</button>
+          </div>
+        </div>
+        <div id="graph-cards" class="graph-cards"></div>
+        <p id="graph-empty" class="empty-tab muted"></p>
       </section>
 
       <!-- Checklist tabs -->

@@ -73,13 +73,9 @@ class CommandService:
             )
             return await self._publish_actuator(updated)
 
-    async def update_layout(
-        self, actuator_id: str, name: str | None, x: float | None, y: float | None
-    ) -> dict:
+    async def update_actuator(self, actuator_id: str, changes: dict) -> dict:
         async with self._exclusive(actuator_id):
-            updated = await run_in_threadpool(
-                self._devices.update_actuator_layout, actuator_id, name, x, y
-            )
+            updated = await run_in_threadpool(self._devices.update_actuator, actuator_id, changes)
             if updated is None:
                 raise ActuatorNotFoundError(actuator_id)
             return await self._publish_actuator(updated)
@@ -90,13 +86,9 @@ class CommandService:
                 raise ActuatorNotFoundError(actuator_id)
             await self._hub.broadcast({"type": "actuator_removed", "id": actuator_id})
 
-    async def update_sensor_layout(
-        self, sensor_id: str, name: str | None, x: float | None, y: float | None
-    ) -> dict:
+    async def update_sensor(self, sensor_id: str, changes: dict) -> dict:
         async with self._exclusive(sensor_id):
-            updated = await run_in_threadpool(
-                self._devices.update_sensor_layout, sensor_id, name, x, y
-            )
+            updated = await run_in_threadpool(self._devices.update_sensor, sensor_id, changes)
             if updated is None:
                 raise SensorNotFoundError(sensor_id)
             await self._hub.broadcast({"type": "sensor_updated", "sensor": updated})
@@ -107,6 +99,18 @@ class CommandService:
             if not await run_in_threadpool(self._devices.delete_sensor, sensor_id):
                 raise SensorNotFoundError(sensor_id)
             await self._hub.broadcast({"type": "sensor_removed", "id": sensor_id})
+
+    async def emergency_stop(self, username: str) -> None:
+        """Returns every actuator to its default state, then tells every screen."""
+        timestamp = datetime.now(UTC).isoformat()
+        for actuator in await run_in_threadpool(self._devices.list_actuators):
+            default = actuator["default_state"] or INITIAL_STATES[actuator["kind"]]
+            updated = await run_in_threadpool(
+                self._devices.set_actuator_state, actuator["id"], default, username, timestamp
+            )
+            if updated is not None:
+                await self._publish_actuator(updated)
+        await self._hub.broadcast({"type": "emergency_stop", "by": username, "at": timestamp})
 
     async def _publish_actuator(self, actuator: dict) -> dict:
         presented = present(actuator)
