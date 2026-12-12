@@ -14,15 +14,17 @@ export class State {
     this.sensors = new Map();
     this.sensorTypes = [];
     this.steps = new Map();
+    this.tests = [];
     this.live = new LiveValues();
   }
 
-  load({ tabs, devices, sensorTypes, steps }) {
+  load({ tabs, devices, sensorTypes, steps, tests }) {
     this.tabs = tabs;
     this.actuators = byId(devices.actuators);
     this.sensors = byId(devices.sensors);
     this.sensorTypes = sensorTypes;
     this.steps = steps;
+    this.tests = tests;
     if (!this.tab(this.activeTabId)) this.activeTabId = tabs[0]?.id ?? null;
   }
 
@@ -32,6 +34,11 @@ export class State {
 
   activeTab() {
     return this.tab(this.activeTabId);
+  }
+
+  /** The test being recorded, or null. */
+  openTest() {
+    return this.tests.find((test) => !test.ended_at) ?? null;
   }
 
   device(deviceId) {
@@ -54,7 +61,10 @@ export class State {
     return this.sensorTypes.find((sensorType) => sensorType.id === typeId) ?? null;
   }
 
-  /** Applies a server event and returns what it changed: "tabs", "devices", "steps", or null. */
+  /**
+   * Applies a server event and returns what it changed: "tabs", "devices", "types", "steps",
+   * "tests", or null.
+   */
   apply(event) {
     switch (event.type) {
       case 'tab_added':
@@ -109,6 +119,11 @@ export class State {
           this.stepsOf(event.tab_id).filter((step) => step.id !== event.id),
         );
         return 'steps';
+      case 'test_started':
+      case 'test_stopped':
+        this.tests = [event.test, ...this.tests.filter((test) => test.id !== event.test.id)];
+        this.tests.sort((a, b) => b.started_at.localeCompare(a.started_at));
+        return 'tests';
       default:
         return null;
     }

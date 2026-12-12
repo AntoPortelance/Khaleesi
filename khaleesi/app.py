@@ -10,7 +10,17 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
-from khaleesi import actuators, auth, bench, checklist, devices, events, readings, tabs
+from khaleesi import (
+    actuators,
+    auth,
+    bench,
+    checklist,
+    devices,
+    events,
+    readings,
+    recordings,
+    tabs,
+)
 from khaleesi.acquisition import AcquisitionService
 from khaleesi.commands import (
     ActuatorNotFoundError,
@@ -20,7 +30,7 @@ from khaleesi.commands import (
     SensorNotFoundError,
 )
 from khaleesi.config import Settings
-from khaleesi.database import Database
+from khaleesi.database import Database, TestRunningError
 from khaleesi.device_store import (
     DeviceStore,
     InvalidSettingError,
@@ -39,6 +49,7 @@ _ERROR_RESPONSES = {
     InvalidTargetError: (422, "This state is not valid for this actuator"),
     TabNotFoundError: (404, "No tab of this type has this identifier"),
     LastTabError: (409, "The last tab cannot be deleted"),
+    TestRunningError: (409, "A test is already being recorded"),
 }
 
 
@@ -124,7 +135,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.commands = CommandService(device_store, app.state.hub)
 
     _register_error_handlers(app)
-    for module in (auth, actuators, bench, checklist, devices, events, readings, tabs):
+    for module in (auth, actuators, bench, checklist, devices, events, readings, recordings, tabs):
         app.include_router(module.router)
     app.include_router(actuators.safety_router)
 

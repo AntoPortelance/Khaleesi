@@ -4,6 +4,8 @@ The test stand knows its sensors by a text id (devices.json), while the database
 sensor a numeric id. A sensor is matched to its database row by name: the first sensor with
 a given name takes the first database row with that name, and a missing row is created.
 Renaming a sensor therefore starts a new series of measurements.
+
+Measurements taken while a test is open are attached to that test.
 """
 
 from collections import defaultdict
@@ -44,7 +46,8 @@ class MeasurementStore:
             if row["sensor_id"] in matched
         ]
         if batch:
-            self._database.insert_measurements(None, batch)
+            test = self._database.open_test()
+            self._database.insert_measurements(test["id"] if test else None, batch)
 
     def history(self, since: float) -> dict[str, list[list[float]]]:
         """Returns {text id: [[time, value], ...]} for the measurements taken after `since`."""
@@ -55,3 +58,33 @@ class MeasurementStore:
             if row["sensor_id"] in text_id:
                 history[text_id[row["sensor_id"]]].append([row["timestamp"], row["value"]])
         return dict(history)
+
+    def recording(self, test_id: int, limit: int) -> dict:
+        """Returns the measurements of a test, one series per database sensor.
+
+        Each series has the sensor's name, and its current settings (text id, kind, unit,
+        decimals) when it is still configured. `truncated` is set when more than `limit`
+        measurements exist.
+        """
+        matched = self._match(create=False)
+        configured = {sensor["id"]: sensor for sensor in self._list_sensors()}
+        by_row = {database_id: configured[text_id] for text_id, database_id in matched.items()}
+        names = {row["id"]: row["name"] for row in self._database.list_sensors()}
+        rows = self._database.query_measurements(test_id=test_id, limit=limit + 1)
+        truncated = len(rows) > limit
+        series: dict[int, dict] = {}
+        for row in rows[:limit]:
+            database_id = row["sensor_id"]
+            if database_id not in series:
+                sensor = by_row.get(database_id, {})
+                series[database_id] = {
+                    "sensor_id": sensor.get("id"),
+                    "name": names.get(database_id, sensor.get("name", "")),
+                    "kind": sensor.get("kind"),
+                    "unit": sensor.get("unit", ""),
+                    "decimals": sensor.get("decimals", 2),
+                    "points": [],
+                }
+            series[database_id]["points"].append([row["timestamp"], row["value"]])
+        ordered = sorted(series.values(), key=lambda item: item["name"].lower())
+        return {"series": ordered, "truncated": truncated}

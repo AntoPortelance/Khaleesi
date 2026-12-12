@@ -5,6 +5,7 @@ import { DataView } from './data.js';
 import { editDevice, removeDevice, setupEditor } from './editor.js';
 import { connectEvents } from './events.js';
 import { GraphsView } from './graphs.js';
+import { RecordedTestsView, RecordingControl } from './recording.js';
 import { State } from './state.js';
 import { TabBar } from './tabs.js';
 
@@ -39,6 +40,8 @@ const control = new ControlView(state, {
 const data = new DataView(state);
 const graphs = new GraphsView(state);
 const checklist = new ChecklistView(state, { attempt });
+const recorded = new RecordedTestsView(state, { attempt });
+const recording = new RecordingControl(state, { attempt, onChange: applyEvent });
 const tabBar = new TabBar(state, { onSelect: selectTab, attempt });
 const editor = setupEditor(state, control, { attempt });
 
@@ -53,6 +56,7 @@ function selectTab(tabId) {
 
 function renderAll() {
   tabBar.render();
+  recording.render();
   const tab = state.activeTab();
   for (const view of VIEWS) byId(`view-${view}`).hidden = tab?.type !== view;
   if (!tab) return;
@@ -62,6 +66,7 @@ function renderAll() {
     control.render();
   } else if (tab.type === 'data') {
     data.render();
+    recorded.render();
   } else if (tab.type === 'visualization') {
     graphs.show(tab.id);
   } else {
@@ -96,20 +101,26 @@ function applyEvent(event) {
     return;
   }
   const changed = state.apply(event);
+  if (changed === 'tests') {
+    recording.render();
+    recorded.testChanged(event.test);
+    return;
+  }
   if (changed === 'tabs' || changed === 'devices' || changed === 'types') renderAll();
   else if (changed === 'steps' && state.activeTab()?.type === 'checklist') checklist.render();
 }
 
 async function loadEverything() {
-  const [tabs, devices, sensorTypes] = await Promise.all([
+  const [tabs, devices, sensorTypes, tests] = await Promise.all([
     api.listTabs(),
     api.listDevices(),
     api.listSensorTypes(),
+    api.listTests(),
   ]);
   const checklists = tabs.filter((tab) => tab.type === 'checklist');
   const lists = await Promise.all(checklists.map((tab) => api.listSteps(tab.id)));
   const steps = new Map(checklists.map((tab, index) => [tab.id, lists[index]]));
-  return { tabs, devices, sensorTypes, steps };
+  return { tabs, devices, sensorTypes, steps, tests };
 }
 
 function showConnection(online) {
@@ -119,6 +130,7 @@ function showConnection(online) {
   status.textContent = online ? 'Connected' : 'Disconnected';
   byId('connection-banner').hidden = online;
   byId('emergency-stop').disabled = !online;
+  recording.render();
 }
 
 function setupEmergencyStop() {

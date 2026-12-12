@@ -26,7 +26,7 @@ function text(tag, className, content) {
 }
 
 /** The outline of a curve. A missing value (null) breaks the line; digital signals step. */
-function outline(points, x, y, digital) {
+export function outline(points, x, y, digital) {
   let path = '';
   let drawing = false;
   for (const [time, value] of points) {

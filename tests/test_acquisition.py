@@ -4,10 +4,17 @@ import threading
 
 import pytest
 
-from khaleesi.acquisition import Worker, reading_status, simulate_sensor
+from khaleesi.acquisition import (
+    SensorReadError,
+    Worker,
+    convert,
+    measure,
+    reading_status,
+    simulate_raw,
+)
 
-ANALOG = {"id": "a1", "name": "PT-1", "kind": "analog", "min": 0.0, "max": 10.0}
-DIGITAL = {"id": "d1", "name": "LS-1", "kind": "digital"}
+ANALOG = {"id": "a1", "name": "PT-1", "kind": "analog", "channel": 0, "min": 0.0, "max": 10.0}
+DIGITAL = {"id": "d1", "name": "LS-1", "kind": "digital", "channel": 17}
 SENSORS = [ANALOG, DIGITAL]
 
 
@@ -34,8 +41,51 @@ def test_readings_without_a_number_are_invalid(value: float | None) -> None:
 
 def test_simulated_values_stay_in_the_range_of_the_sensor() -> None:
     for second in range(0, 600, 7):
-        assert 0 <= simulate_sensor(ANALOG, second) <= 10
-        assert simulate_sensor(DIGITAL, second) in (0.0, 1.0)
+        assert 0 <= measure(ANALOG, second, simulate=True)[1] <= 10
+        assert measure(DIGITAL, second, simulate=True)[1] in (0.0, 1.0)
+
+
+def test_the_formula_converts_the_raw_reading() -> None:
+    sensor = {**ANALOG, "formula": "x * 2.5 - 1"}
+    assert convert(sensor, 2.0) == 4.0
+    assert convert(ANALOG, 2.0) == 2.0  # no formula: the raw value is kept
+
+
+def test_a_digital_reading_is_on_or_off() -> None:
+    assert convert(DIGITAL, 0.0) == 0.0
+    assert convert(DIGITAL, 3.3) == 1.0
+
+
+def test_a_formula_that_divides_by_zero_makes_the_reading_invalid() -> None:
+    with pytest.raises(SensorReadError, match="division by zero"):
+        convert({**ANALOG, "formula": "10 / x"}, 0.0)
+
+
+def test_simulation_sends_the_raw_signal_that_the_formula_converts_into_the_range() -> None:
+    sensor = {**ANALOG, "formula": "(x - 0.5) * 2.5"}
+    for second in range(0, 600, 7):
+        raw, value = measure(sensor, second, simulate=True)
+        assert 0.5 <= raw <= 4.5
+        assert value == pytest.approx((raw - 0.5) * 2.5)
+        assert 0 <= value <= 10
+
+
+def test_simulation_follows_the_channel() -> None:
+    other = {**ANALOG, "id": "other", "name": "PT-2"}
+    moved = {**ANALOG, "channel": 5}
+    stamps = range(0, 60, 3)
+    assert [simulate_raw(ANALOG, t) for t in stamps] == pytest.approx(
+        [simulate_raw(other, t) for t in stamps], rel=0.02
+    )
+    assert [simulate_raw(ANALOG, t) for t in stamps] != pytest.approx(
+        [simulate_raw(moved, t) for t in stamps], rel=0.02
+    )
+
+
+@pytest.mark.parametrize("simulate", [True, False])
+def test_a_sensor_without_a_channel_cannot_be_read(simulate: bool) -> None:
+    with pytest.raises(SensorReadError, match="no channel"):
+        measure({**ANALOG, "channel": None}, 1.0, simulate)
 
 
 def test_a_batch_is_published_as_a_sensor_readings_event() -> None:
@@ -48,6 +98,7 @@ def test_a_batch_is_published_as_a_sensor_readings_event() -> None:
     assert event["timestamp"] == "2023-11-14T22:13:20+00:00"
     assert [reading["id"] for reading in event["readings"]] == ["a1", "d1"]
     assert all(reading["status"] == "ok" for reading in event["readings"])
+    assert all(reading["raw"] is not None for reading in event["readings"])
 
 
 def test_a_sensor_that_cannot_be_read_is_invalid_and_not_stored() -> None:
@@ -57,7 +108,7 @@ def test_a_sensor_that_cannot_be_read_is_invalid_and_not_stored() -> None:
     readings = worker.sample_sensors(1.0)
     worker.record_measurements(1.0, readings)
 
-    assert [(r["value"], r["status"]) for r in readings] == [(None, "invalid")] * 2
+    assert [(r["raw"], r["value"], r["status"]) for r in readings] == [(None, None, "invalid")] * 2
     assert stored == []
 
 

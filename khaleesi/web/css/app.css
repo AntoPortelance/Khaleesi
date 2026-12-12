@@ -1384,3 +1384,70 @@ fieldset.field > legend {
   color: var(--muted);
   font-size: 12px;
 }
+
+/* Test recording */
+
+.recording {
+  color: var(--danger);
+  font-family: var(--font-data);
+  font-size: 13px;
+}
+
+.recording::before {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  content: '';
+  animation: recording-blink 1.2s steps(2, start) infinite;
+}
+
+@keyframes recording-blink {
+  to {
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .recording::before {
+    animation: none;
+  }
+}
+
+.page-head-section {
+  margin-top: 32px;
+}
+
+.tag-recording {
+  margin-left: 10px;
+  border: 1px solid var(--danger);
+  background: transparent;
+  color: var(--danger);
+  font-family: inherit;
+  vertical-align: middle;
+}
+
+.cell-actions {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.cell-actions .button {
+  min-height: 30px;
+  margin-left: 6px;
+  text-decoration: none;
+}
+
+.data-table tr.row-selected td {
+  background: var(--panel-raised);
+}
+
+.test-detail {
+  margin-top: 24px;
+}
+
+a.button {
+  text-decoration: none;
+}
