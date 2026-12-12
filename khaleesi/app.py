@@ -2,13 +2,15 @@
 
 import asyncio
 from contextlib import asynccontextmanager, suppress
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
+from pydantic import ValidationError
 
-from khaleesi import actuators, auth, bench, devices, events, readings, tabs
+from khaleesi import actuators, auth, bench, checklist, devices, events, readings, tabs
 from khaleesi.acquisition import AcquisitionService
 from khaleesi.commands import (
     ActuatorNotFoundError,
@@ -19,7 +21,13 @@ from khaleesi.commands import (
 )
 from khaleesi.config import Settings
 from khaleesi.database import Database
-from khaleesi.device_store import DeviceStore
+from khaleesi.device_store import (
+    DeviceStore,
+    InvalidSettingError,
+    LastTabError,
+    TabNotFoundError,
+    WiringConflictError,
+)
 
 _WEB_DIR = Path(__file__).parent / "web"
 _ACQUISITION_MODES = ("off", "simulate", "hardware")
@@ -29,6 +37,8 @@ _ERROR_RESPONSES = {
     SensorNotFoundError: (404, "This sensor no longer exists"),
     DeviceBusyError: (409, "Another operation is in progress on this device"),
     InvalidTargetError: (422, "This state is not valid for this actuator"),
+    TabNotFoundError: (404, "No tab of this type has this identifier"),
+    LastTabError: (409, "The last tab cannot be deleted"),
 }
 
 
@@ -41,6 +51,19 @@ def _register_error_handlers(app: FastAPI) -> None:
 
     for error_type, (status_code, detail) in _ERROR_RESPONSES.items():
         app.add_exception_handler(error_type, handler_for(status_code, detail))
+
+    # The message starts with the field it is about, e.g. "pin: GPIO 4 is already used".
+    async def refuse_setting(_: Request, error: InvalidSettingError) -> JSONResponse:
+        status_code = 409 if isinstance(error, WiringConflictError) else 422
+        return JSONResponse(status_code=status_code, content={"detail": str(error)})
+
+    # A change that makes a stored record invalid, found when the whole record is checked.
+    async def refuse_record(_: Request, error: ValidationError) -> JSONResponse:
+        problems = error.errors(include_url=False, include_context=False, include_input=False)
+        return JSONResponse(status_code=422, content={"detail": problems})
+
+    app.add_exception_handler(InvalidSettingError, refuse_setting)
+    app.add_exception_handler(ValidationError, refuse_record)
 
 
 def _acquisition_lifespan(settings: Settings):
@@ -80,6 +103,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     database.initialize()
     device_store = DeviceStore(settings.devices_path)
     device_store.initialize()
+    # Every actuator starts the session in its default state.
+    device_store.reset_actuators("system", datetime.now(UTC).isoformat())
 
     app = FastAPI(
         title="Khaleesi",
@@ -99,8 +124,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.commands = CommandService(device_store, app.state.hub)
 
     _register_error_handlers(app)
-    for module in (auth, actuators, bench, devices, events, readings, tabs):
+    for module in (auth, actuators, bench, checklist, devices, events, readings, tabs):
         app.include_router(module.router)
+    app.include_router(actuators.safety_router)
 
     def is_logged_in(request: Request) -> bool:
         return app.state.sessions.get(request.cookies.get(auth.SESSION_COOKIE)) is not None

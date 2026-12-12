@@ -47,9 +47,23 @@ def test_devices_are_written_to_the_json_file(client: TestClient, settings: Sett
     assert stored["actuators"][0]["id"] == valve["id"]
     assert stored["actuators"][0]["state"] == "OPEN"
     assert stored["actuators"][0]["updated_by"] == "alice"
-    assert [
-        (item["id"], item["name"], item["kind"], item["x"], item["y"]) for item in stored["sensors"]
-    ] == [(sensor["id"], "PT-1", "analog", 0.2, 0.3)]
+    assert stored["sensors"] == [
+        {
+            "id": sensor["id"],
+            "tab_id": "control",
+            "name": "PT-1",
+            "kind": "analog",
+            "type": None,
+            "channel": None,
+            "formula": "",
+            "unit": "",
+            "decimals": 2,
+            "min": None,
+            "max": None,
+            "x": 0.2,
+            "y": 0.3,
+        }
+    ]
 
 
 def test_devices_survive_a_restart(client: TestClient, settings: Settings) -> None:
@@ -59,7 +73,9 @@ def test_devices_survive_a_restart(client: TestClient, settings: Settings) -> No
 
     restarted = create_app(settings).state.devices.list_devices()
 
-    assert restarted["actuators"][0]["state"] == "OPEN"
+    # Actuators start every session in their default state.
+    assert restarted["actuators"][0]["state"] == "CLOSED"
+    assert restarted["actuators"][0]["updated_by"] == "system"
     assert restarted["sensors"][0]["id"] == sensor["id"]
     assert (restarted["sensors"][0]["x"], restarted["sensors"][0]["y"]) == (0.2, 0.3)
 

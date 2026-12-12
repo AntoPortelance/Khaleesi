@@ -1,4 +1,4 @@
-"""Upload and retrieval of the test stand's P&ID image."""
+"""Upload and retrieval of the P&ID image of a control tab."""
 
 from pathlib import Path
 
@@ -23,12 +23,13 @@ def detect_image_type(header: bytes) -> str | None:
     return None
 
 
-router = APIRouter(prefix="/api/bench")
+router = APIRouter(prefix="/api/tabs")
 
 
-@router.get("/pid")
-def get_pid(_: CurrentUser, request: Request) -> FileResponse:
-    path: Path = request.app.state.settings.pid_path
+@router.get("/{tab_id}/pid")
+def get_pid(tab_id: str, _: CurrentUser, request: Request) -> FileResponse:
+    request.app.state.devices.require_tab(tab_id, "control")
+    path: Path = request.app.state.settings.pid_path_for(tab_id)
     try:
         with path.open("rb") as image:
             media_type = detect_image_type(image.read(_HEADER_BYTES))
@@ -41,9 +42,10 @@ def get_pid(_: CurrentUser, request: Request) -> FileResponse:
     )
 
 
-@router.put("/pid", status_code=204)
-async def put_pid(_: CurrentUser, request: Request) -> None:
+@router.put("/{tab_id}/pid", status_code=204)
+async def put_pid(tab_id: str, _: CurrentUser, request: Request) -> None:
     state = request.app.state
+    await run_in_threadpool(state.devices.require_tab, tab_id, "control")
     limit = state.settings.max_pid_bytes
     too_large = HTTPException(status_code=413, detail="The image must not exceed 10 MB")
 
@@ -56,5 +58,5 @@ async def put_pid(_: CurrentUser, request: Request) -> None:
     if detect_image_type(bytes(content[:_HEADER_BYTES])) is None:
         raise HTTPException(status_code=415, detail="The image must be PNG, JPEG, or WebP")
 
-    await run_in_threadpool(write_atomically, state.settings.pid_path, bytes(content))
-    await state.hub.broadcast({"type": "pid_changed"})
+    await run_in_threadpool(write_atomically, state.settings.pid_path_for(tab_id), bytes(content))
+    await state.hub.broadcast({"type": "pid_changed", "tab_id": tab_id})
