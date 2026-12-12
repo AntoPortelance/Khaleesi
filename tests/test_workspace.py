@@ -15,11 +15,13 @@ def add_tab(client: TestClient, name: str, tab_type: str) -> dict:
     return response.json()
 
 
-def test_a_new_installation_starts_with_one_control_tab(client: TestClient) -> None:
+def test_a_new_installation_starts_with_the_default_tabs(client: TestClient) -> None:
     tabs = client.get("/api/tabs").json()
 
     assert [(tab["name"], tab["type"], tab["position"]) for tab in tabs] == [
-        ("Control", "control", 0)
+        ("Control", "control", 0),
+        ("Live data", "data", 1),
+        ("Checklist", "checklist", 2),
     ]
 
 
@@ -32,13 +34,15 @@ def test_tabs_can_be_added_renamed_moved_and_deleted(client: TestClient) -> None
 
     client.patch(f"/api/tabs/{checklist['id']}", json={"position": 0})
     names = [tab["name"] for tab in client.get("/api/tabs").json()]
-    assert names == ["Checks", "Control", "Live graphs"]
+    assert names == ["Checks", "Control", "Live data", "Checklist", "Live graphs"]
 
     assert client.delete(f"/api/tabs/{checklist['id']}").status_code == 204
-    assert len(client.get("/api/tabs").json()) == 2
+    assert len(client.get("/api/tabs").json()) == 4
 
 
 def test_the_last_tab_cannot_be_deleted(client: TestClient) -> None:
+    for tab in client.get("/api/tabs").json()[1:]:
+        assert client.delete(f"/api/tabs/{tab['id']}").status_code == 204
     assert client.delete(f"/api/tabs/{first_tab(client)['id']}").status_code == 409
 
 
@@ -66,7 +70,7 @@ def test_deleting_a_tab_deletes_its_devices(client: TestClient) -> None:
 def test_a_sensor_keeps_all_its_settings(client: TestClient) -> None:
     tab = first_tab(client)
     sensor_type = client.post(
-        "/api/sensor-types", json={"label": "Pressure", "signal": "analog", "unit": "bar"}
+        "/api/sensor-types", json={"label": "Tank pressure", "signal": "analog", "unit": "bar"}
     ).json()
 
     sensor = client.post(
@@ -95,11 +99,11 @@ def test_a_sensor_keeps_all_its_settings(client: TestClient) -> None:
 
 
 def test_a_digital_sensor_has_no_unit_or_range(client: TestClient) -> None:
-    sensor = client.post(
+    response = client.post(
         "/api/sensors", json={"name": "LS-1", "kind": "digital", "unit": "bar", "min": 1}
-    ).json()
+    )
 
-    assert (sensor["unit"], sensor["min"], sensor["max"]) == ("", None, None)
+    assert response.status_code == 422
 
 
 def test_a_sensor_can_be_reconfigured_and_a_range_can_be_cleared(client: TestClient) -> None:
@@ -128,18 +132,18 @@ def test_a_sensor_needs_an_existing_type_and_tab(client: TestClient) -> None:
     )
 
     assert unknown_type.status_code == 422
-    assert unknown_tab.status_code == 404
+    assert unknown_tab.status_code == 422
 
 
 def test_sensor_types_are_listed_and_announced(client: TestClient) -> None:
     with client.websocket_connect("/ws/events", headers=ORIGIN) as screen:
         created = client.post(
-            "/api/sensor-types", json={"label": "Level", "signal": "digital", "unit": "m"}
+            "/api/sensor-types", json={"label": "Level", "signal": "digital", "decimals": 0}
         ).json()
         assert screen.receive_json() == {"type": "sensor_type_added", "sensor_type": created}
 
     assert created["unit"] == "" and created["decimals"] == 0
-    assert client.get("/api/sensor-types").json() == [created]
+    assert client.get("/api/sensor-types").json()[-1] == created
 
 
 def test_actuators_keep_their_tab_pin_and_default_state(client: TestClient) -> None:

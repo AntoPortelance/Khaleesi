@@ -2,6 +2,8 @@
 
 A command is considered applied as soon as it is valid and written to the device file. The
 stored state is the commanded state: no hardware is driven and no feedback is measured yet.
+The emergency stop returns every actuator to its default state. It is a software action
+only and never replaces the physical emergency stop of the test stand.
 """
 
 from collections.abc import AsyncIterator
@@ -10,14 +12,10 @@ from datetime import UTC, datetime
 
 from fastapi.concurrency import run_in_threadpool
 
-from khaleesi.device_store import DeviceStore
+from khaleesi.device_store import ALLOWED_STATES, INITIAL_STATES, DeviceStore
 from khaleesi.events import EventHub
 
-ALLOWED_STATES = {
-    "valve": ("OPEN", "CLOSED"),
-    "cylinder": ("EXTENDED", "RETRACTED"),
-}
-INITIAL_STATES = {"valve": "CLOSED", "cylinder": "RETRACTED"}
+__all__ = ["ALLOWED_STATES", "INITIAL_STATES", "CommandService", "present"]
 
 
 class ActuatorNotFoundError(Exception):
@@ -71,7 +69,21 @@ class CommandService:
             updated = await run_in_threadpool(
                 self._devices.set_actuator_state, actuator_id, target, username, timestamp
             )
+            if updated is None:
+                # Its tab was deleted while the command was being checked.
+                raise ActuatorNotFoundError(actuator_id)
             return await self._publish_actuator(updated)
+
+    async def emergency_stop(self, username: str) -> dict:
+        # Deliberately ignores the per-actuator exclusion: a stop is never refused because a
+        # command is in progress. The store's lock still keeps the file consistent.
+        timestamp = datetime.now(UTC).isoformat()
+        changed = await run_in_threadpool(self._devices.reset_actuators, username, timestamp)
+        for actuator in changed:
+            await self._publish_actuator(actuator)
+        event = {"type": "emergency_stop", "by": username, "at": timestamp}
+        await self._hub.broadcast(event)
+        return {**event, "changed": [actuator["id"] for actuator in changed]}
 
     async def update_actuator(self, actuator_id: str, changes: dict) -> dict:
         async with self._exclusive(actuator_id):
@@ -99,18 +111,6 @@ class CommandService:
             if not await run_in_threadpool(self._devices.delete_sensor, sensor_id):
                 raise SensorNotFoundError(sensor_id)
             await self._hub.broadcast({"type": "sensor_removed", "id": sensor_id})
-
-    async def emergency_stop(self, username: str) -> None:
-        """Returns every actuator to its default state, then tells every screen."""
-        timestamp = datetime.now(UTC).isoformat()
-        for actuator in await run_in_threadpool(self._devices.list_actuators):
-            default = actuator["default_state"] or INITIAL_STATES[actuator["kind"]]
-            updated = await run_in_threadpool(
-                self._devices.set_actuator_state, actuator["id"], default, username, timestamp
-            )
-            if updated is not None:
-                await self._publish_actuator(updated)
-        await self._hub.broadcast({"type": "emergency_stop", "by": username, "at": timestamp})
 
     async def _publish_actuator(self, actuator: dict) -> dict:
         presented = present(actuator)

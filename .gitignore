@@ -33,3 +33,6 @@ data/
 .vscode/
 
 .npm-cache/
+
+#Config folder
+update_and_upgrade

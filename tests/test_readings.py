@@ -20,8 +20,12 @@ EVENT = {
 
 
 def test_history_returns_the_recent_values_of_each_sensor(client: TestClient, app: FastAPI) -> None:
-    app.state.devices.add_sensor("a1", "Pressure", "analog", 0.1, 0.1)
-    app.state.devices.add_sensor("a2", "Level", "analog", 0.2, 0.2)
+    app.state.devices.add_sensor(
+        {"id": "a1", "name": "Pressure", "kind": "analog", "x": 0.1, "y": 0.1}
+    )
+    app.state.devices.add_sensor(
+        {"id": "a2", "name": "Level", "kind": "analog", "x": 0.2, "y": 0.2}
+    )
     now = time.time()
     MeasurementStore(app.state.db, lambda: app.state.devices.list_devices()["sensors"]).store(
         [
