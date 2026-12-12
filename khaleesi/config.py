@@ -24,6 +24,8 @@ class Settings:
     login_max_failures: int = 5
     login_block_seconds: float = 60.0
     max_pid_bytes: int = 10 * 1024 * 1024
+    # "off" starts no acquisition, "simulate" generates values, "hardware" reads the test stand.
+    acquisition: str = "off"
 
     @property
     def db_path(self) -> Path:
@@ -48,4 +50,7 @@ class Settings:
             ssl_keyfile=os.environ.get("KHALEESI_SSL_KEYFILE"),
             cookie_secure=_env_bool("KHALEESI_COOKIE_SECURE", defaults.cookie_secure),
             session_hours=float(os.environ.get("KHALEESI_SESSION_HOURS", defaults.session_hours)),
+            acquisition=os.environ.get("KHALEESI_ACQUISITION", defaults.acquisition)
+            .strip()
+            .lower(),
         )

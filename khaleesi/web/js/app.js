@@ -4,11 +4,12 @@ import { ControlView } from './control.js';
 import { DataView } from './data.js';
 import { editDevice, removeDevice, setupEditor } from './editor.js';
 import { connectEvents } from './events.js';
+import { GraphsView } from './graphs.js';
 import { State } from './state.js';
 import { TabBar } from './tabs.js';
 
 const byId = (id) => document.getElementById(id);
-const VIEWS = ['control', 'data', 'checklist'];
+const VIEWS = ['control', 'data', 'visualization', 'checklist'];
 const STALE_CHECK_MS = 500;
 
 const state = new State();
@@ -36,6 +37,7 @@ const control = new ControlView(state, {
   onRemove: (deviceId) => removeDevice(state, deviceId, attempt),
 });
 const data = new DataView(state);
+const graphs = new GraphsView(state);
 const checklist = new ChecklistView(state, { attempt });
 const tabBar = new TabBar(state, { onSelect: selectTab, attempt });
 const editor = setupEditor(state, control, { attempt });
@@ -60,6 +62,8 @@ function renderAll() {
     control.render();
   } else if (tab.type === 'data') {
     data.render();
+  } else if (tab.type === 'visualization') {
+    graphs.show(tab.id);
   } else {
     checklist.show(tab.id);
   }
@@ -70,11 +74,13 @@ function renderLive() {
   byId('simulated').hidden = !(state.live.simulated && state.live.isReceiving());
   if (tab?.type === 'control') control.renderLive();
   else if (tab?.type === 'data') data.renderLive();
+  else if (tab?.type === 'visualization') graphs.renderLive();
 }
 
 function applyEvent(event) {
   if (event.type === 'sensor_readings') {
     state.live.update(event);
+    graphs.record(event);
     renderLive();
     return;
   }

@@ -1,12 +1,15 @@
 """Builds the FastAPI application and serves the web interface."""
 
+import asyncio
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from khaleesi import actuators, auth, bench, devices, events
+from khaleesi import actuators, auth, bench, devices, events, readings, tabs
+from khaleesi.acquisition import AcquisitionService
 from khaleesi.commands import (
     ActuatorNotFoundError,
     CommandService,
@@ -19,6 +22,7 @@ from khaleesi.database import Database
 from khaleesi.device_store import DeviceStore
 
 _WEB_DIR = Path(__file__).parent / "web"
+_ACQUISITION_MODES = ("off", "simulate", "hardware")
 
 _ERROR_RESPONSES = {
     ActuatorNotFoundError: (404, "This actuator no longer exists"),
@@ -39,6 +43,36 @@ def _register_error_handlers(app: FastAPI) -> None:
         app.add_exception_handler(error_type, handler_for(status_code, detail))
 
 
+def _acquisition_lifespan(settings: Settings):
+    """Runs the acquisition process, and forwards its readings to the screens, with the app."""
+    if settings.acquisition not in _ACQUISITION_MODES:
+        raise ValueError(f"KHALEESI_ACQUISITION must be one of {', '.join(_ACQUISITION_MODES)}")
+    acquisition = None
+    if settings.acquisition != "off":
+        acquisition = AcquisitionService(
+            settings.devices_path, settings.db_path, simulate=settings.acquisition == "simulate"
+        )
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        if acquisition is None:
+            yield
+            return
+        acquisition.start()
+        forwarder = asyncio.create_task(
+            readings.forward_telemetry(acquisition.telemetry_queue, app.state.hub)
+        )
+        try:
+            yield
+        finally:
+            forwarder.cancel()
+            with suppress(asyncio.CancelledError):
+                await forwarder
+            await asyncio.to_thread(acquisition.stop)
+
+    return lifespan
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     settings.data_dir.mkdir(parents=True, exist_ok=True)
@@ -47,7 +81,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     device_store = DeviceStore(settings.devices_path)
     device_store.initialize()
 
-    app = FastAPI(title="Khaleesi", docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(
+        title="Khaleesi",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=_acquisition_lifespan(settings),
+    )
     app.state.settings = settings
     app.state.db = database
     app.state.devices = device_store
@@ -59,7 +99,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.commands = CommandService(device_store, app.state.hub)
 
     _register_error_handlers(app)
-    for module in (auth, actuators, bench, devices, events):
+    for module in (auth, actuators, bench, devices, events, readings, tabs):
         app.include_router(module.router)
 
     def is_logged_in(request: Request) -> bool:
