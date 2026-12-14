@@ -1,0 +1,44 @@
+\begin{figure}[!htbp]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[font=\scriptsize,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=11mm, text width=29mm, inner sep=2pt},
+  >={Stealth[length=2mm]}, line/.style={->, thick}, dline/.style={->, thick, dashed}]
+\node[box, fill=fe] (ui) at (0,0) {\textbf{«component» Browser UI}\\ control, editor, data, graphs,\\ recording, checklist};
+\node[box, fill=fe] (api) at (0,-2.4) {\textbf{api.js / events.js}\\ requests, WebSocket,\\ reconnect + snapshot};
+\node[box, fill=be] (routes) at (5,0) {\textbf{«component» Routes}\\ auth, tabs, devices, actuators,\\ bench, checklist, readings, tests};
+\node[box, fill=be] (hub) at (5,-2.4) {\textbf{«component» EventHub}\\ broadcast to all screens,\\ 1\,s send timeout};
+\node[box, fill=be] (fwd) at (5,-4.8) {\textbf{forward\_telemetry}\\ queue $\rightarrow$ EventHub};
+\node[box, fill=be] (cmd) at (10,0) {\textbf{«component» CommandService}\\ per-device exclusion,\\ target check, E-stop};
+\node[box, fill=be] (auth) at (10,-2.4) {\textbf{«component» Authentication}\\ SessionManager, Throttle,\\ Argon2id};
+\node[box, fill=be] (ms) at (10,-4.8) {\textbf{«component» MeasurementStore}\\ sensor matching, history,\\ recordings, CSV};
+\node[box, fill=st] (json) at (15,0) {\textbf{«artifact» devices.json}\\ tabs, actuators, sensors,\\ types, checklist};
+\node[box, fill=st] (db) at (15,-2.4) {\textbf{«artifact» khaleesi.sqlite}\\ users, sensors, tests,\\ measurements};
+\node[box, fill=st] (pid) at (15,-4.8) {\textbf{«artifact» P\&ID images}\\ one per control tab};
+\node[box, fill=aq] (q) at (5,-7.6) {\textbf{bounded queue}\\ 200 batches,\\ drop when full};
+\node[box, fill=aq] (acq) at (10,-7.6) {\textbf{«process» Acquisition worker}\\ every 100\,ms: read $\rightarrow$\\ formula $\rightarrow$ status};
+\node[box, fill=aq] (hw) at (10,-10) {\textbf{read\_raw / simulate\_raw}\\ ADC, GPIO (stub)\\ or simulator};
+\begin{scope}[on background layer]
+\node[draw=gray, dashed, inner sep=4pt, fit=(ui)(api), label={[gray]above:Browser (any device on the Wi-Fi)}] {};
+\node[draw=gray, dashed, inner sep=4pt, fit=(routes)(fwd)(cmd)(ms), label={[gray]above:Web server process (one Uvicorn worker)}] {};
+\node[draw=gray, dashed, inner sep=4pt, fit=(json)(pid), label={[gray]above:Local files on the Pi}] {};
+\node[draw=gray, dashed, inner sep=4pt, fit=(q)(acq)(hw), label={[gray]below:Acquisition process (multiprocessing, spawn)}] {};
+\end{scope}
+\draw[line] (ui) -- node[above]{HTTPS / JSON} (routes);
+\draw[line] (hub) -- node[above]{WSS events} (api);
+\draw[line] (routes) -- (cmd);
+\draw[line] (routes.south east) -- (auth.north west);
+\draw[line] (cmd.south west) -- (hub.north east);
+\draw[line] (cmd) -- node[above]{atomic write} (json);
+\draw[line] (auth) -- node[above]{SQL} (db);
+\draw[line] (ms.east) -- node[below, sloped]{SQL} (db.south west);
+\draw[line] (fwd) -- (hub);
+\draw[line] (acq) -- node[above]{put\_nowait} (q);
+\draw[line] (q) -- (fwd);
+\draw[line] (hw) -- (acq);
+\draw[dline] (acq) -- node[right]{store at 2\,Hz} (ms);
+\draw[dline] (json.east) -- ++(0.9,0) |- node[pos=0.25, right]{sensor list every 2\,s} (acq.east);
+\end{tikzpicture}}
+\caption{Diagramme de composants de la version finale. Bleu : navigateur ; vert : serveur web ; jaune : fichiers ; violet : processus d'acquisition. Flèches pleines : appels ou données envoyées ; flèches pointillées : le processus d'acquisition lit la configuration et stocke les mesures. Les routes appellent tous les services ; seuls les appels principaux sont dessinés.}
+\label{fig:comp}
+\end{figure}

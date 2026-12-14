@@ -1,0 +1,40 @@
+\resizebox{0.95\textwidth}{!}{%
+\begin{tikzpicture}[font=\footnotesize,
+  uc/.style={draw, ellipse, align=center, minimum width=36mm, minimum height=10mm, inner sep=1pt, fill=be!60},
+  ucp/.style={uc, dashed, fill=aq!60},
+  >={Stealth[length=2mm]}]
+\newcommand{\actor}[3]{%
+  \begin{scope}[shift={(#1)}]
+  \draw (0,0.55) circle (0.18); \draw (0,0.37)--(0,-0.15); \draw (-0.3,0.2)--(0.3,0.2);
+  \draw (0,-0.15)--(-0.22,-0.55); \draw (0,-0.15)--(0.22,-0.55);
+  \node[align=center] at (0,-0.85) {#2};
+  \coordinate (#3) at (0.35,0);
+  \end{scope}}
+\actor{0,1.2}{Operator}{op}
+\actor{0,-3.2}{Test engineer}{te}
+\begin{scope}[shift={(14.4,-1.5)}]
+  \node at (0,0.7) {«system»};
+  \draw (-0.4,-0.4) rectangle (0.4,0.4);
+  \node[align=center] at (0,-0.95) {Test-stand hardware\\(ADC, GPIO)};
+  \coordinate (hwL) at (-0.4,0);
+\end{scope}
+\draw[rounded corners=3pt] (2.4,-4.4) rectangle (12.0,4.5);
+\node[anchor=north] at (7.2,4.45) {\textbf{Khaleesi}};
+\node[uc] (sign) at (4.6,3.4) {Sign in};
+\node[uc] (conf) at (4.6,2.0) {UC-01 Configure\\devices and P\&ID};
+\node[uc] (cmd)  at (4.6,0.6) {UC-03 Command\\an actuator};
+\node[uc] (rec)  at (4.6,-0.8) {UC-02 Monitor and\\record a test};
+\node[uc] (chk)  at (4.6,-2.2) {Fill pre-test checklist};
+\node[uc] (rev)  at (4.6,-3.6) {Review a recorded test};
+\node[uc] (wire) at (9.8,2.9) {Set wiring, formula,\\unit and range};
+\node[uc] (est)  at (9.8,1.45) {Emergency stop};
+\node[ucp] (ver) at (9.8,0.1) {Verify command\\by feedback (planned)};
+\node[uc] (csv)  at (9.8,-3.6) {Export as CSV};
+\draw (op) -- (sign.west); \draw (op) -- (conf.west); \draw (op) -- (cmd.west); \draw (op) -- (rec.west); \draw (op) -- (chk.west);
+\draw (te) -- (rev.west); \draw (te) -- (rec.west);
+\draw[dashed,->] (conf) -- node[above,sloped,font=\scriptsize]{«include»} (wire);
+\draw[dashed,->] (est) -- node[above,sloped,font=\scriptsize]{«extend»} (cmd);
+\draw[dashed,->] (cmd) -- node[below,sloped,font=\scriptsize]{«include»} (ver);
+\draw[dashed,->] (rev) -- node[above,font=\scriptsize]{«include»} (csv);
+\draw (rec.east) -- (hwL); \draw[dashed] (ver.east) -- (hwL);
+\end{tikzpicture}}
