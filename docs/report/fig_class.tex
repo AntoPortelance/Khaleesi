@@ -1,0 +1,48 @@
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[font=\scriptsize,
+  cls/.style={draw, rectangle split, rectangle split parts=3, align=left, text width=#1, inner sep=2.5pt, fill=be!50, rectangle split part fill={be,white,white}},
+  cls/.default=48mm,
+  rec/.style={draw, align=center, fill=st, inner sep=3pt, text width=21mm},
+  >={Stealth[length=2mm]}, assoc/.style={->, thick}, dep/.style={->, dashed}, comp/.style={{Diamond[fill=black,length=3mm]}-, thick}]
+\node[cls] (cmd) at (0,0) {\centering\textbf{CommandService}
+\nodepart{second} - \_devices: DeviceStore\\ - \_hub: EventHub\\ - \_busy: set[str]
+\nodepart{third} + execute(actuator\_id, target, username)\\ + emergency\_stop(username)\\ + update\_actuator(id, changes)\\ + remove(id)\\ + update\_sensor(id, changes)\\ + remove\_sensor(id)\\ - \_exclusive(device\_id)};
+\node[cls] (hub) at (6.6,0) {\centering\textbf{EventHub}
+\nodepart{second} - \_sessions: SessionManager\\ - \_clients: dict[WebSocket, str]
+\nodepart{third} + connect(websocket, token)\\ + disconnect(websocket)\\ + broadcast(event)\\ + close\_session(token)};
+\node[cls=40mm] (ses) at (12.6,0.6) {\centering\textbf{SessionManager}
+\nodepart{second} - \_sessions: dict[token, (user, expiry)]
+\nodepart{third} + create(username): str\\ + get(token): str?\\ + revoke(token)};
+\node[cls=40mm] (thr) at (12.6,-2.4) {\centering\textbf{LoginThrottle}
+\nodepart{second} - \_failures: dict[key, (count, since)]
+\nodepart{third} + is\_blocked(key)\\ + record\_failure(key)\\ + reset(key)};
+\node[cls] (ds) at (0,-6.2) {\centering\textbf{DeviceStore}
+\nodepart{second} - \_path: Path\\ - \_lock: threading.Lock
+\nodepart{third} + list\_devices() / list\_tabs()\\ + add\_actuator(fields) / add\_sensor(fields)\\ + update\_actuator / update\_sensor(id, changes)\\ + set\_actuator\_state(id, state, by, at)\\ + reset\_actuators(by, at)\\ + add\_tab / update\_tab / delete\_tab\\ + add\_step / update\_step / reset\_steps};
+\node[cls] (ms) at (6.6,-4.6) {\centering\textbf{MeasurementStore}
+\nodepart{second} - \_database: Database\\ - \_list\_sensors: Callable
+\nodepart{third} + store(rows)\\ + history(since)\\ + recording(test\_id, limit)};
+\node[cls=40mm] (db) at (12.6,-6.0) {\centering\textbf{Database}
+\nodepart{second} - \_path: Path
+\nodepart{third} + create\_user / find\_password\_hash\\ + add\_sensor / list\_sensors\\ + create\_test / end\_test / open\_test\\ + insert\_measurements(test, batch)\\ + query\_measurements(...)};
+\node[cls, fill=aq!50, rectangle split part fill={aq,white,white}] (aq) at (6.6,-9.4) {\centering\textbf{AcquisitionService}
+\nodepart{second} + telemetry\_queue: Queue
+\nodepart{third} + start()\\ + stop()};
+\node[cls, fill=aq!50, rectangle split part fill={aq,white,white}] (wk) at (12.6,-10.0) {\centering\textbf{Worker} \emph{(acquisition process)}
+\nodepart{second} - \_queue: Queue\\ - \_simulate: bool
+\nodepart{third} + sample\_sensors(stamp)\\ + record\_measurements(stamp, readings)\\ + publish\_telemetry(stamp, readings)\\ + run()};
+\node[rec] (ra) at (-1.6,-11.0) {«record»\\ \textbf{Actuator}};
+\node[rec] (rs) at (1.0,-11.0) {«record»\\ \textbf{Sensor}};
+\node[rec] (rt) at (-1.6,-12.3) {«record»\\ \textbf{Tab}};
+\node[rec] (rp) at (1.0,-12.3) {«record»\\ \textbf{Step}};
+\draw[assoc] (cmd) -- node[above]{\_hub 1} (hub);
+\draw[assoc] (hub.east) -- node[above]{\_sessions 1} (ses.west |- hub.east);
+\draw[assoc] (cmd) -- node[right]{\_devices 1} (ds);
+\draw[assoc] (ms.east) -- node[above, sloped]{\_database 1} (db.west);
+\draw[dep] (ms.west) -- node[above, sloped]{list sensors} (ds.east);
+\draw[dep] (aq.east) -- node[below, pos=0.45, font=\tiny]{spawns} (wk.west |- aq.east);
+\draw[dep] (wk.north) -- node[right]{store via} (12.6,-7.6) -| ($(ms.south)+(1.5,0)$);
+\draw[comp] (ds.south) -- ++(0,-0.35) -| (ra.north);
+\draw[comp] (ds.south) -- ++(0,-0.35) -| (rs.north);
+\node[align=left, anchor=west, font=\scriptsize\itshape] at (2.6,-11.7) {Pydantic records stored in devices.json;\\ \emph{composition}: a DeviceStore file owns its\\ tabs, actuators, sensors, sensor types and steps.};
+\end{tikzpicture}}

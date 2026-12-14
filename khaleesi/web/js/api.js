@@ -69,4 +69,10 @@ export const api = {
   updateStep: (stepId, changes) => sendJson('PATCH', `/api/steps/${id(stepId)}`, changes),
   deleteStep: (stepId) => request(`/api/steps/${id(stepId)}`, { method: 'DELETE' }),
   resetSteps: (tabId) => request(`/api/tabs/${id(tabId)}/steps/reset`, { method: 'POST' }),
+
+  listTests: () => request('/api/tests'),
+  startTest: (name) => sendJson('POST', '/api/tests', { name }),
+  stopTest: (testId) => request(`/api/tests/${id(testId)}/stop`, { method: 'POST' }),
+  testReadings: (testId) => request(`/api/tests/${id(testId)}/readings`),
+  testExportUrl: (testId) => `/api/tests/${id(testId)}/export.csv`,
 };

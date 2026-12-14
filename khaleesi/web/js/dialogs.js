@@ -120,6 +120,20 @@ export function openTabDialog({ title, name, save }) {
   });
 }
 
+// ------------------------------------------------------------------ tests
+
+export function openTestDialog({ name, save }) {
+  return runDialog(byId('test-dialog'), {
+    title: 'Start a test',
+    submitLabel: 'Start recording',
+    prepare: (form) => {
+      form.elements.name.value = name;
+    },
+    collect: (form) => readName(form),
+    save,
+  });
+}
+
 // ------------------------------------------------------------------ valves and cylinders
 
 function renderDefaultStates(form, kind, selected) {

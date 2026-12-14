@@ -1,0 +1,23 @@
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[font=\scriptsize,
+  dev/.style={draw, thick, align=center, inner sep=6pt},
+  env/.style={draw, align=center, fill=be!60, text width=40mm, inner sep=3pt, minimum height=12mm},
+  art/.style={draw, align=center, fill=st, text width=40mm, inner sep=3pt},
+  >={Stealth[length=2mm]}]
+\node[env, fill=fe] (br) at (0,0) {«executionEnvironment»\\ \textbf{Web browser}\\ HTML, CSS, JavaScript\\ trusts the local CA};
+\node[env] (uv) at (7,1.2) {«executionEnvironment»\\ \textbf{Python / Uvicorn, 1 worker}\\ FastAPI routes, EventHub,\\ CommandService, sessions};
+\node[env, fill=aq!60] (aqp) at (7,-1.2) {«executionEnvironment»\\ \textbf{Acquisition process}\\ spawned by the server,\\ 10\,Hz sampling};
+\node[art] (opt) at (12.3,1.9) {«artifact» \textbf{/opt/khaleesi}\\ application + venv};
+\node[art] (var) at (12.3,0.3) {«artifact» \textbf{/var/lib/khaleesi}\\ devices.json, khaleesi.sqlite,\\ P\&ID images};
+\node[art] (tls) at (12.3,-1.3) {«artifact» \textbf{/etc/khaleesi/tls}\\ certificate, key, local CA};
+\node[dev, dashed, fill=aq!30, text width=52mm] (hw) at (7,-4.3) {«device» \textbf{Test-stand I/O} (planned)\\ ADC channels, GPIO outputs};
+\begin{scope}[on background layer]
+\node[dev, fit=(br), label={above:«device» Operator laptop / tablet}] (lap) {};
+\node[dev, fit=(uv)(aqp)(opt)(var)(tls), label={above:«device» Raspberry Pi 5 --- Wi-Fi access point khaleesi.lan}] (pi) {};
+\end{scope}
+\draw[<->, thick] (lap.east) -- node[above]{HTTPS + WSS :443} node[below]{private Wi-Fi} (pi.west |- lap.east);
+\draw[->] (uv) -- node[right]{multiprocessing queue} (aqp);
+\draw[->, dashed] (aqp) -- node[right]{read\_raw (stub)} (hw);
+\draw[->] (uv.east) -- (var.west);
+\draw[->] (aqp.east) -- (var.south west);
+\end{tikzpicture}}

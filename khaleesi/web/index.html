@@ -50,6 +50,8 @@
           Simulated data
         </span>
         <span id="connection-status" class="status" data-online="false">Connecting…</span>
+        <span id="recording" class="recording" hidden></span>
+        <button id="test-toggle" class="button" disabled>Start test</button>
         <span id="user-name" class="user-name"></span>
         <button id="logout" class="button button-ghost">Log out</button>
         <button id="emergency-stop" class="button button-stop" disabled>Emergency stop</button>
@@ -170,7 +172,44 @@
           <tbody id="data-rows"></tbody>
         </table>
         <p id="data-empty" class="empty-tab muted">No sensors yet. Add them on a control tab.</p>
-        <p class="field-hint">Recorded tests will appear here once measurements are stored.</p>
+
+        <div class="page-head page-head-section">
+          <div>
+            <h2>Recorded tests</h2>
+            <p class="muted">
+              Values are stored twice per second while a test is recorded. Start a test from the top
+              bar.
+            </p>
+          </div>
+        </div>
+        <table id="tests-table" class="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Test</th>
+              <th scope="col">Operator</th>
+              <th scope="col">Started</th>
+              <th scope="col" class="numeric">Duration</th>
+              <th scope="col"><span class="visually-hidden">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody id="tests-rows"></tbody>
+        </table>
+        <p id="tests-empty" class="empty-tab muted">No test recorded yet.</p>
+
+        <section id="test-detail" class="test-detail" hidden>
+          <div class="page-head">
+            <div>
+              <h2 id="test-detail-title"></h2>
+              <p id="test-detail-meta" class="muted"></p>
+            </div>
+            <div class="graph-actions">
+              <a id="test-export" class="button" download>Download CSV</a>
+              <button id="test-detail-close" class="button button-ghost">Close</button>
+            </div>
+          </div>
+          <div id="test-graphs" class="graph-cards"></div>
+          <p id="test-detail-empty" class="empty-tab muted" hidden></p>
+        </section>
       </section>
 
       <!-- Visualization tabs -->
@@ -254,6 +293,27 @@
         <div class="dialog-actions">
           <button type="button" class="button" data-close>Cancel</button>
           <button type="submit" class="button button-primary">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Test name -->
+    <dialog id="test-dialog" class="dialog" aria-labelledby="test-dialog-title">
+      <form id="test-form" class="dialog-form" novalidate>
+        <h2 id="test-dialog-title" class="dialog-title"></h2>
+        <div class="dialog-body">
+          <div class="field">
+            <label for="test-name">Name</label>
+            <input id="test-name" name="name" maxlength="64" autocomplete="off" />
+          </div>
+          <p class="field-hint">
+            Every value measured from now on is attached to this test until you stop it.
+          </p>
+          <p class="form-error field-error" role="alert" hidden></p>
+        </div>
+        <div class="dialog-actions">
+          <button type="button" class="button" data-close>Cancel</button>
+          <button type="submit" class="button button-primary">Start recording</button>
         </div>
       </form>
     </dialog>

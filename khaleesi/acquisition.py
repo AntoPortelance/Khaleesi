@@ -1,8 +1,9 @@
 """Sensor acquisition, running in its own process.
 
 It is separate from the web server so that display traffic cannot slow down measurements.
-The process reads every sensor about 10 times per second, stores a reduced-rate copy in the
-database, and hands each batch to the server through a ``multiprocessing`` queue as a
+The process reads every sensor on its channel about 10 times per second, converts the
+reading with the sensor's formula, stores a reduced-rate copy in the database (attached to
+the test being recorded, if any), and hands each batch to the server through a ``multiprocessing`` queue as a
 ``sensor_readings`` event, which the server broadcasts to the browsers.
 """
 
@@ -20,6 +21,7 @@ from pathlib import Path
 
 from khaleesi.database import Database
 from khaleesi.device_store import DeviceStore
+from khaleesi.formula import FormulaError, apply_formula
 from khaleesi.measurements import MeasurementStore
 
 log = logging.getLogger("khaleesi.acquisition")
@@ -30,18 +32,23 @@ SENSOR_REFRESH_S = 2.0  # the sensor list is reloaded, so that new sensors are p
 QUEUE_SIZE = 200  # 20 s of display data; an older batch is dropped rather than delay the rest
 
 
-def read_sensor(sensor: dict) -> float:
-    """Reads one sensor from the hardware and returns its converted value.
+class SensorReadError(Exception):
+    """The sensor cannot give a value: it is not wired, or its reading cannot be converted."""
 
-    Not implemented yet: this is where the ADC or GPIO of the test stand will be read.
-    Until then, start the server with KHALEESI_ACQUISITION=simulate.
+
+def read_raw(sensor: dict) -> float:
+    """Reads the raw signal on the sensor's channel from the hardware.
+
+    For an analog sensor this is the ADC channel's value, for a digital one the level of its
+    GPIO pin (0 or 1). Not implemented yet: this is where the ADC or GPIO of the test stand
+    will be read. Until then, start the server with KHALEESI_ACQUISITION=simulate.
     """
     raise NotImplementedError("Sensor hardware is not connected yet")
 
 
-def simulate_sensor(sensor: dict, stamp: float) -> float:
-    """A believable value for a sensor, for development without a test stand."""
-    phase = sum(map(ord, sensor["id"])) % 60
+def _simulated_value(sensor: dict, stamp: float) -> float:
+    """A believable converted value, which follows the sensor's channel and normal range."""
+    phase = (sensor["channel"] * 7) % 60
     if sensor["kind"] == "digital":
         return float(int((stamp + phase) / 10) % 2)
     low, high = sensor.get("min"), sensor.get("max")
@@ -51,6 +58,50 @@ def simulate_sensor(sensor: dict, stamp: float) -> float:
         centre, amplitude = 5.0, 2.0
     wave = math.sin((stamp + phase) / 20)
     return centre + amplitude * wave + random.uniform(-0.02, 0.02) * amplitude
+
+
+def _raw_for(formula: str, value: float) -> float:
+    """The raw reading that a linear formula turns into `value`.
+
+    Other formulas are applied as they are, so their simulated values may leave the range.
+    """
+    try:
+        offset = apply_formula(formula, 0.0)
+        slope = apply_formula(formula, 1.0) - offset
+    except FormulaError:
+        return value
+    return (value - offset) / slope if slope else value
+
+
+def simulate_raw(sensor: dict, stamp: float) -> float:
+    """The raw signal a sensor would send on its channel, for development without a stand.
+
+    It is built so that, once the sensor's formula is applied, the value moves inside the
+    sensor's normal range: the conversion runs exactly as it will with the hardware.
+    """
+    value = _simulated_value(sensor, stamp)
+    if sensor["kind"] == "analog" and sensor.get("formula"):
+        return _raw_for(sensor["formula"], value)
+    return value
+
+
+def convert(sensor: dict, raw: float) -> float:
+    """Turns a raw reading into the sensor's value: its formula for an analog sensor, 0 or 1
+    for a digital one."""
+    if sensor["kind"] == "digital":
+        return 1.0 if raw else 0.0
+    try:
+        return apply_formula(sensor.get("formula") or "", raw)
+    except FormulaError as error:
+        raise SensorReadError(f"formula {sensor.get('formula')!r}: {error}") from error
+
+
+def measure(sensor: dict, stamp: float, simulate: bool) -> tuple[float, float]:
+    """Reads a sensor on its channel and converts the reading. Returns (raw, value)."""
+    if sensor.get("channel") is None:
+        raise SensorReadError("no channel is set")
+    raw = float(simulate_raw(sensor, stamp) if simulate else read_raw(sensor))
+    return raw, convert(sensor, raw)
 
 
 def reading_status(sensor: dict, value: float | None) -> str:
@@ -96,21 +147,28 @@ class Worker:
         return self._sensors
 
     def sample_sensors(self, stamp: float) -> list[dict]:
-        """Reads every configured sensor once. A sensor that cannot be read is "invalid"."""
+        """Reads every configured sensor once on its channel and applies its formula.
+
+        A sensor that cannot be read or converted is "invalid".
+        """
         readings = []
         for sensor in self._current_sensors():
             try:
-                value = simulate_sensor(sensor, stamp) if self._simulate else read_sensor(sensor)
-                value = float(value)
+                raw, value = measure(sensor, stamp, self._simulate)
             except Exception as error:
-                value = None
+                raw = value = None
                 if sensor["id"] not in self._failing:  # said once, not ten times per second
                     self._failing.add(sensor["id"])
                     log.error("Cannot read sensor %s: %s", sensor["name"], error)
             else:
                 self._failing.discard(sensor["id"])
             readings.append(
-                {"id": sensor["id"], "value": value, "status": reading_status(sensor, value)}
+                {
+                    "id": sensor["id"],
+                    "raw": raw,
+                    "value": value,
+                    "status": reading_status(sensor, value),
+                }
             )
         return readings
 

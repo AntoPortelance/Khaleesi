@@ -1,0 +1,710 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{mathptmx}\usepackage[scaled=0.9]{helvet}
+\usepackage{titlesec}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf}
+\usepackage{parskip}
+\usepackage[section]{placeins}
+\usepackage{fancyhdr}
+\pagestyle{fancy}\fancyhf{}\renewcommand{\headrulewidth}{0.3pt}
+\fancyhead[L]{\small Khaleesi --- Final Project Report}\fancyhead[R]{\small Team 2 --- SwE4R, Fall 2026}
+\fancyfoot[C]{\small\thepage}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{cite}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds,calc,shapes.multipart,shapes.geometric}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{fe}{HTML}{DCE8FA}
+\definecolor{be}{HTML}{DFF1E4}
+\definecolor{st}{HTML}{FFF2D6}
+\definecolor{aq}{HTML}{ECE3F7}
+\lstset{basicstyle=\ttfamily\scriptsize,columns=fullflexible,frame=single,framerule=0.3pt,
+  keywordstyle=\bfseries,language=Python,showstringspaces=false,xleftmargin=2pt,xrightmargin=2pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\renewcommand{\arraystretch}{1.18}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\begin{document}
+\sloppy
+
+\begin{titlepage}
+\centering
+\vspace*{2.5cm}
+{\Large Software Engineering for Robotics (42678-01) --- Fall 2026\par}
+\vspace{1.5cm}
+{\Huge\bfseries Khaleesi\par}
+\vspace{0.4cm}
+{\LARGE A Web Interface to Control, Monitor and Record\\ a Rocket Engine Test Stand\par}
+\vspace{1cm}
+{\Large Final Project Report --- Team 2\par}
+\vspace{1.5cm}
+{\large Alya Bilenser \quad Annaelle Hennequin \quad Constant Pacaud\\[4pt]
+Konstantinos Mystakidis \quad Antoine Portelance \quad Louis Penel\par}
+\vspace{1.5cm}
+{\large Instructor: Prof.\ Meryam Essaid\\ Department of Robotics Engineering, Keimyung University, Daegu, Republic of Korea\par}
+\vfill
+{\large Source code: \url{https://github.com/AntoPortelance/Khaleesi}\\[4pt] 13 December 2026\par}
+\end{titlepage}
+\setcounter{page}{1}
+
+\section*{Abstract}
+A rocket engine test stand is operated remotely through valves, cylinders and sensors, and
+every stand has a different layout. Khaleesi is a server for a Raspberry Pi~5 that lets an
+operator draw the stand on its P\&ID image, command the actuators, follow the sensors live
+and record tests, from any browser on a closed local network. The final version is built with
+FastAPI, a plain JavaScript front end, a JSON configuration file, SQLite and WebSocket events.
+Sensor acquisition runs in its own process: each sensor is read on its channel ten times per
+second, converted with a user-defined formula, pushed to every screen and stored twice per
+second, attached to the test being recorded; a test can be exported as CSV. Hardware access
+is isolated behind one function, and the whole system runs in a simulation mode. The
+software is checked by 233 automated tests (93\% statement coverage) and by black-box
+scenarios on the running server: a command reaches the screens in a median of 2.2\,ms, the
+telemetry period is 100.2\,ms, and every invalid input we tried is refused without changing the
+stored state. Physical I/O, feedback-verified commands and the 100\,Hz target remain open.
+
+
+\noindent\textbf{Keywords:} test-stand software, human--machine interface, FastAPI, WebSocket, data acquisition, software testing.
+\tableofcontents
+
+%=====================================================================
+\clearpage\section{Introduction}
+%=====================================================================
+\subsection{Problem}
+A liquid or hybrid rocket engine is tested on a stand before it flies. The stand carries the
+engine, the tanks and the feed lines, with actuators (valves, pneumatic cylinders) and sensors
+(pressure, temperature, thrust). Nobody stays near it during a firing, so the operator follows
+the stand on a screen, sends commands and records the measurements for later analysis.
+
+Three things make the software harder than it looks. The acquisition needs a steady rate, and
+in many tools it shares a loop with the display, so a heavy graph delays the measurements.
+Each stand is different and changes between campaigns, so a tool hard-coded for one bench
+rarely fits the next. And a command such as ``open the oxidizer valve'' is critical: the screen
+must never claim a state that is not true. The usual answers are either proprietary and
+installed on one machine (LabVIEW~\cite{labview}), focused on visualisation only (Open
+MCT~\cite{openmct}, Grafana~\cite{grafana}), far too large for a student team (SCADA,
+EPICS~\cite{epics}), or ad hoc Python scripts with the wiring hard-coded.
+
+\subsection{Intended users}
+The \emph{operator} configures the stand, runs a test, commands actuators and exports data;
+the \emph{test engineer} reviews recorded tests afterwards. Both use a laptop or tablet on the
+stand's local network. The \emph{hardware} (ADC, GPIO) is the external system.
+
+\subsection{Objectives}
+From our project plan: (O1) control a stand from a web browser, with nothing to install on the
+client; (O2) keep acquisition separate from display; (O3) adapt to a new stand without changing
+code; (O4) record measurements and tests for later review; (O5) develop and validate everything
+in simulation first.
+
+\subsection{Final scope}
+\textbf{Included:} sign-in; user-defined tabs (Control with its own P\&ID, Live data,
+Visualization graphs, Checklist); placing and configuring valves, cylinders and sensors (GPIO pin,
+ADC channel, conversion formula, unit, normal range); actuator commands and a software
+emergency stop; a separate acquisition process in simulation mode; live values and graphs on
+every screen; test recording, review and CSV export; deployment files for the Raspberry Pi.
+\textbf{Excluded} (as in the plan): sampling above 100\,Hz, automated data analysis, advanced
+graph customisation, detection of people near the stand. \textbf{Deferred} during the project:
+real ADC/GPIO drivers, feedback-verified commands, multi-factor authentication and user roles.
+Khaleesi is \emph{not} a safety system: the physical emergency stop and the mechanical
+protections of the stand stay mandatory.
+
+%=====================================================================
+\section{Requirements}
+%=====================================================================
+We selected five functional and five non-functional requirements from the course bank in Part~2
+and adapted them to the project. Table~\ref{tab:req} gives each one with its status in the final
+version: \emph{Implemented}, \emph{Partial}, \emph{Changed} (the requirement itself was revised)
+or \emph{Deferred}. Evidence is in Section~\ref{sec:tests}.
+
+\begin{table}[!htbp]
+\caption{Requirements and their status in the final version, compared with Part~2}
+\label{tab:req}
+\centering\footnotesize
+\begin{tabularx}{\textwidth}{@{}l Y l Y@{}}
+\toprule
+ID & Requirement (short form) & Status & What was built, changed or deferred \\
+\midrule
+FR-01 & Read sensors (real or simulated) at up to 100\,Hz and store each reading with a timestamp & Partial / changed &
+Separate acquisition process reads every sensor on its channel at 10\,Hz and stores it at 2\,Hz with a millisecond timestamp. Rate lowered to fit the Pi and SQLite; hardware read is one stub function (\code{read\_raw}), simulation works. \\
+FR-02 & Authenticated operator commands valves and cylinders; the back end runs a command only if its rules are met & Partial &
+Session required; target checked against the actuator kind; one operation per device at a time (409); software emergency stop. Configurable interlock rules (e.g.\ pressure limits) deferred. \\
+FR-03 & Start and stop recordings, export a session as CSV & Implemented &
+\code{/api/tests}: start, stop, list, view, CSV export. One test at a time, enforced by a unique index. Any signed-in user may record (no roles). \\
+FR-04 & Add and delete sensors and actuators from the web interface, with no restart & Implemented &
+Edit mode, dialogs and drag-and-drop on the P\&ID; changes pushed to every screen; new sensors picked up by acquisition within 2\,s; wiring conflicts refused. \\
+FR-05 & Each actuator state shown with its own colour and text label & Partial / changed &
+OPEN/CLOSED and EXTENDED/RETRACTED with colour and label. The shown state is the \emph{commanded} state; the Error state needs feedback and is deferred. \\
+\midrule
+NFR-01 & Password and second factor; hashed passwords; permission check on every request & Partial &
+Argon2id, session check on every route and on the WebSocket, same-origin WebSocket, login throttling, following OWASP guidance~\cite{owasp}. MFA and roles deferred. \\
+NFR-02 & 10\,min at 100\,Hz on 8 channels with live graphs: every sample recorded or flagged & Deferred &
+Not reachable at 10\,Hz/2\,Hz. Unreadable sensors are flagged \code{invalid}; display batches may be dropped by design, never the recording loop. \\
+NFR-03 & Every measurement has a timestamp (ms), a session, a sensor and a unit & Implemented / changed &
+CSV rows: ISO~8601 UTC time with milliseconds, epoch, sensor, value, unit; rows attached to a test. Format changed from DD/MM/YYYY to ISO~8601. \\
+NFR-04 & Reachable on the Internet over HTTPS in Chrome, Firefox, Edge & Changed &
+Closed network: the Pi is its own Wi-Fi access point and serves HTTPS. Exposing valve commands to the Internet without MFA contradicted our risk analysis. Tested in Chrome only. \\
+NFR-05 & Hardware adapter and P\&ID replaceable without changing the rest & Partial &
+P\&ID replaceable per tab at run time; hardware access confined to \code{read\_raw} and the \code{simulate}/\code{hardware} switch. No actuator output driver yet. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The use cases of Part~2 remain the basis of the design. \textbf{UC-01 Configure devices}
+(FR-04) is complete, including the alternative flows ``invalid value'' (422 with the field name)
+and ``conflicting wiring'' (409). \textbf{UC-02 Monitor and record a test} (FR-01, FR-03, NFR-03)
+is complete in simulation. \textbf{UC-03 Request an actuator change} (FR-02, FR-05) is
+implemented up to the stored and broadcast commanded state; the steps ``wait for feedback'' and
+``compare with target'' need hardware and are designed but not built. Fig.~\ref{fig:uc} is the
+updated use-case diagram.
+
+\begin{figure}[!htbp]
+\centering
+\input{fig_usecase.tex}
+\caption{Use-case diagram of the final version. Purple dashed: designed but not implemented
+(needs hardware feedback).}
+\label{fig:uc}
+\end{figure}
+
+%=====================================================================
+\section{System Design}
+%=====================================================================
+\subsection{Architecture}
+Fig.~\ref{fig:comp} is the updated component diagram. It differs from our UML submission of
+November in one important way: the acquisition worker, the measurement store and the test
+recording, then drawn as planned extensions, now exist.
+
+\begin{figure}[!htbp]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[font=\scriptsize,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=11mm, text width=29mm, inner sep=2pt},
+  >={Stealth[length=2mm]}, line/.style={->, thick}, dline/.style={->, thick, dashed}]
+\node[box, fill=fe] (ui) at (0,0) {\textbf{«component» Browser UI}\\ control, editor, data, graphs,\\ recording, checklist};
+\node[box, fill=fe] (api) at (0,-2.4) {\textbf{api.js / events.js}\\ requests, WebSocket,\\ reconnect + snapshot};
+\node[box, fill=be] (routes) at (5,0) {\textbf{«component» Routes}\\ auth, tabs, devices, actuators,\\ bench, checklist, readings, tests};
+\node[box, fill=be] (hub) at (5,-2.4) {\textbf{«component» EventHub}\\ broadcast to all screens,\\ 1\,s send timeout};
+\node[box, fill=be] (fwd) at (5,-4.8) {\textbf{forward\_telemetry}\\ queue $\rightarrow$ EventHub};
+\node[box, fill=be] (cmd) at (10,0) {\textbf{«component» CommandService}\\ per-device exclusion,\\ target check, E-stop};
+\node[box, fill=be] (auth) at (10,-2.4) {\textbf{«component» Authentication}\\ SessionManager, Throttle,\\ Argon2id};
+\node[box, fill=be] (ms) at (10,-4.8) {\textbf{«component» MeasurementStore}\\ sensor matching, history,\\ recordings, CSV};
+\node[box, fill=st] (json) at (15,0) {\textbf{«artifact» devices.json}\\ tabs, actuators, sensors,\\ types, checklist};
+\node[box, fill=st] (db) at (15,-2.4) {\textbf{«artifact» khaleesi.sqlite}\\ users, sensors, tests,\\ measurements};
+\node[box, fill=st] (pid) at (15,-4.8) {\textbf{«artifact» P\&ID images}\\ one per control tab};
+\node[box, fill=aq] (q) at (5,-7.6) {\textbf{bounded queue}\\ 200 batches,\\ drop when full};
+\node[box, fill=aq] (acq) at (10,-7.6) {\textbf{«process» Acquisition worker}\\ every 100\,ms: read $\rightarrow$\\ formula $\rightarrow$ status};
+\node[box, fill=aq] (hw) at (10,-10) {\textbf{read\_raw / simulate\_raw}\\ ADC, GPIO (stub)\\ or simulator};
+\begin{scope}[on background layer]
+\node[draw=gray, dashed, inner sep=4pt, fit=(ui)(api), label={[gray]above:Browser (any device on the Wi-Fi)}] {};
+\node[draw=gray, dashed, inner sep=4pt, fit=(routes)(fwd)(cmd)(ms), label={[gray]above:Web server process (one Uvicorn worker)}] {};
+\node[draw=gray, dashed, inner sep=4pt, fit=(json)(pid), label={[gray]above:Local files on the Pi}] {};
+\node[draw=gray, dashed, inner sep=4pt, fit=(q)(acq)(hw), label={[gray]below:Acquisition process (multiprocessing, spawn)}] {};
+\end{scope}
+\draw[line] (ui) -- node[above]{HTTPS / JSON} (routes);
+\draw[line] (hub) -- node[above]{WSS events} (api);
+\draw[line] (routes) -- (cmd);
+\draw[line] (routes.south east) -- (auth.north west);
+\draw[line] (cmd.south west) -- (hub.north east);
+\draw[line] (cmd) -- node[above]{atomic write} (json);
+\draw[line] (auth) -- node[above]{SQL} (db);
+\draw[line] (ms.east) -- node[below, sloped]{SQL} (db.south west);
+\draw[line] (fwd) -- (hub);
+\draw[line] (acq) -- node[above]{put\_nowait} (q);
+\draw[line] (q) -- (fwd);
+\draw[line] (hw) -- (acq);
+\draw[dline] (acq) -- node[right]{store at 2\,Hz} (ms);
+\draw[dline] (json.east) -- ++(0.9,0) |- node[pos=0.25, right]{sensor list every 2\,s} (acq.east);
+\end{tikzpicture}}
+\caption{Component diagram of the final version. Blue: browser; green: web server; yellow: files; purple: acquisition process.
+Solid arrows are calls or data sent; dashed arrows are the acquisition process reading the configuration and storing measurements. Routes call every service; only the main calls are drawn.}
+\label{fig:comp}
+\end{figure}
+
+\textbf{Browser.} The interface is HTML, CSS and JavaScript modules with no build step. It holds
+no business logic: it loads a snapshot (\code{GET /api/devices}, tabs, sensor types), sends
+requests, and applies the events pushed by the server.
+
+\textbf{Web server.} One Python process. Routes authenticate and validate each request with a
+Pydantic model, then call a service. \code{CommandService} is the only path that changes an
+actuator: it reserves the device, validates the target, stores the new state and asks the
+\code{EventHub} to broadcast it. The \code{EventHub} sends each event to all screens concurrently
+and drops a screen that is too slow or whose session expired.
+
+\textbf{Acquisition process.} Started by the server at launch when
+\code{KHALEESI\_ACQUISITION} is \code{simulate} or \code{hardware}. It never talks to the browser
+directly: it puts \code{sensor\_readings} batches in a bounded \code{multiprocessing} queue,
+which a background task of the server forwards to the \code{EventHub}, and it writes
+measurements to SQLite itself.
+
+\textbf{Storage.} \code{devices.json} holds the stand configuration; SQLite holds users, sensor
+identities, tests and measurements; each control tab has its own P\&ID image.
+
+\subsection{Data flow}
+There are three flows. \emph{Actions} (sign in, add a device, command it, start a test) are HTTP
+requests with JSON bodies. \emph{State changes} (\code{actuator\_updated}, \code{sensor\_added},
+\code{test\_started}, \dots) are JSON events on one WebSocket~\cite{ws} per screen. \emph{Telemetry} goes
+from the acquisition process to the screens at 10\,Hz through the queue, and to the database at
+2\,Hz; a screen opened in the middle of a test asks \code{GET /api/readings} for the last five
+minutes to fill its graphs.
+
+Fig.~\ref{fig:seq} (appendix) follows one actuator command. The order matters: the server answers
+the HTTP request only after the broadcast, and the browser changes the displayed state when the
+\emph{event} arrives, not when the HTTP answer does. Every screen, including the sender, therefore
+updates from the same source; a screen that missed events reloads a full snapshot when its
+WebSocket reconnects.
+
+\subsection{Main classes}
+Fig.~\ref{fig:class} is the updated class diagram: only classes that exist in the code, with their
+real public operations. \code{CommandService} holds one \code{DeviceStore} and one
+\code{EventHub}; the \code{EventHub} holds the \code{SessionManager} it checks before every send.
+\code{MeasurementStore} is the only class that turns stand sensors into database rows; the
+acquisition \code{Worker}, which runs in its own process, stores through it. Actuators, sensors,
+tabs and steps are plain Pydantic records, not classes with behaviour.
+
+\begin{figure}[!htbp]
+\centering
+\input{fig_class.tex}
+\caption{Class diagram of the final version (selected classes; constructors, helpers and error
+classes omitted). Green: web server; purple: acquisition; yellow: data records.}
+\label{fig:class}
+\end{figure}
+
+\subsection{Main design choices}
+\textbf{Acquisition in its own process, not a thread~\cite{mp}.} The display traffic and the Python
+event loop cannot delay the sampling loop, and on the Pi~5 the worker gets its own core. The
+queue is bounded (200 batches, 20\,s): if the server lags, a display batch is dropped instead of
+slowing the sampling. Storage is written by the worker directly, so dropped display batches never
+remove a stored measurement.
+
+\textbf{Commanded state is not measured state.} Without hardware feedback the only state we
+have is the requested one. We call it that in the code, the documentation and the interface,
+instead of showing it as a confirmed position.
+
+\textbf{Refuse, do not queue, concurrent commands.} Two operators, or a double click, can send
+two orders to the same valve at once. Queuing them would execute an order given without
+knowledge of the first; we refuse the second with 409, and other devices stay available.
+
+\textbf{JSON for configuration, SQLite for data.} The configuration is small, read at start-up
+and useful to inspect by hand; every write is atomic (temporary file, \code{fsync}, rename).
+Accounts, tests and measurements need uniqueness, indexes and concurrent access, so they live in
+SQLite. Positions are stored as fractions (0--1) of the P\&ID, so the layout holds at any zoom.
+
+\textbf{Closed local network, one server process.} The Raspberry Pi~5~\cite{rpi} creates its own Wi-Fi and serves HTTPS
+with a local certificate authority (deployment diagram, Fig.~\ref{fig:dep}). Sessions and the
+per-device busy set live in memory, which requires one Uvicorn worker.
+
+%=====================================================================
+\section{Implementation}
+%=====================================================================
+\subsection{Languages, frameworks and dependencies}
+Back end: Python~3.11+ with FastAPI~0.165~\cite{fastapi}, Uvicorn~0.54~\cite{uvicorn},
+Pydantic~2~\cite{pydantic} and argon2-cffi~25.1~\cite{argon2}; SQLite~\cite{sqlite} from the
+standard library. Front end: plain ES modules, no framework; the graphs of the Visualization tab and of recorded tests are drawn in SVG, the 60\,s trends in a \code{<canvas>}.
+Exact versions are pinned in \code{requirements.txt}. Tooling: pytest, httpx, Ruff (lint and
+format), Prettier, GitHub Actions. The code has about 1\,900 non-blank lines of Python in 20 modules
+and 2\,200 of JavaScript in 20 modules (Table~\ref{tab:mod}).
+
+\begin{table}[!htbp]
+\caption{Server modules}
+\label{tab:mod}
+\centering\footnotesize
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.75cm} Y@{}}
+\toprule
+Module & Responsibility \\
+\midrule
+\code{app.py} & Builds the app, starts acquisition, maps errors to HTTP codes \\
+\code{auth.py} & Argon2id hashing, sessions, throttling, login routes \\
+\code{commands.py} & Per-device exclusion, command validation, emergency stop \\
+\code{events.py} & WebSocket route and \code{EventHub} \\
+\code{device\_store.py} & JSON configuration, cross-record rules (wiring) \\
+\code{database.py} & All SQL: users, sensors, tests, measurements \\
+\code{acquisition.py} & Worker process: sample, convert, store, publish \\
+\code{formula.py} & Safe parsing and evaluation of conversion formulas \\
+\code{measurements.py} & Matches sensors to database rows; history, recordings \\
+\code{readings.py} & Recent history route, telemetry forwarding \\
+\code{recordings.py} & Test routes and CSV export \\
+\code{actuators.py}, \code{devices.py}, \code{tabs.py}, \code{bench.py}, \code{checklist.py} & Routes for devices, tabs, P\&ID images, checklist \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Data structures and database schema}
+\code{devices.json} is validated as a whole by Pydantic on every read. A \emph{tab} has an id,
+name and type (\code{control}, \code{data}, \code{visualization}, \code{checklist}). An
+\emph{actuator} has id, tab, name, kind (\code{valve}/\code{cylinder}), state, default state,
+GPIO pin (BCM 0--27), position and the user and time of its last change. A \emph{sensor} has
+id, tab, name, kind (\code{analog}/\code{digital}), type, channel (ADC 0--7 or GPIO pin),
+formula, unit, decimals, normal range and position.
+
+The SQLite schema has four tables:
+\begin{lstlisting}[language=SQL]
+users(id PK, username UNIQUE, password_hash)
+sensors(id PK, name)
+tests(id PK, name, operator_id FK users,
+      started_at, ended_at NULL)
+measurements(sensor_id FK, timestamp, value,
+      test_id FK NULL, PK(sensor_id, timestamp))
+  WITHOUT ROWID
+INDEX (test_id, sensor_id, timestamp)
+UNIQUE INDEX ON tests((ended_at IS NULL))
+  WHERE ended_at IS NULL     -- one open test
+\end{lstlisting}
+The last index is how FR-03's ``one test at a time'' is enforced: two simultaneous starts cannot
+both insert an open test, and the second gets \code{TestRunningError}, mapped to 409.
+
+\subsection{Important algorithms}\label{sec:algo}
+\textbf{Sampling loop.} Every 100\,ms the worker reloads the sensor list if it is older than 2\,s,
+reads each sensor, converts it and classifies it as \code{ok}, \code{low}, \code{high} (normal
+range) or \code{invalid} (no channel, read error, non-finite value). A failing sensor is logged
+once, not ten times per second, and never stops the others. The batch is put in the queue with
+\code{put\_nowait}; every 500\,ms the valid values are stored, attached to the open test if any.
+The loop waits on the stop event for the rest of the period, so it stops at once on shutdown.
+
+\textbf{Safe conversion formulas.} A sensor converts its raw reading with a formula typed by the
+user, such as \code{x * 25} or \code{(x - 0.5) * 100}. Calling \code{eval} on it would let any user
+run code on the Pi. The formula is parsed into a Python syntax tree~\cite{pyast} and every node is checked
+against a whitelist: only \code{x}, numeric constants, $+\,-\,\times\,/$ and parentheses
+(Listing~\ref{lst:formula}). The checked tree is then evaluated by our own recursive function, so
+nothing outside the whitelist can ever run. Division by zero and overflow raise
+\code{FormulaError}, and the reading becomes \code{invalid}. The simulator inverts linear formulas
+so that simulated values land in the sensor's normal range \emph{after} the real conversion code.
+
+\begin{lstlisting}[caption={Whitelist check of a formula (formula.py)},label={lst:formula}]
+tree = ast.parse(formula, mode="eval")
+for node in ast.walk(tree):
+    if not isinstance(node, _ALLOWED_NODES):
+        return None          # refused
+    if isinstance(node, ast.Name) and node.id != "x":
+        return None
+\end{lstlisting}
+
+\textbf{Per-device exclusion.} The check and the reservation of a device happen with no
+\code{await} between them, so they are atomic on the single event loop; the reservation is
+released in a \code{finally} block, also when the write fails.
+
+\textbf{Sensor identity.} The stand knows a sensor by a text id (JSON), the database by an
+integer. \code{MeasurementStore} matches them by name, creating missing rows; a deleted sensor
+keeps its recorded series.
+
+\subsection{Communication between modules}
+Routes reach services through \code{app.state}; blocking file and SQL calls run in the thread
+pool (\code{asyncio.to\_thread}) so the event loop stays free. The server and the worker share
+nothing in memory: they communicate through the queue (telemetry), the JSON file (configuration,
+read-only for the worker) and SQLite (measurements). The worker uses the \code{spawn} start
+method, so it behaves the same on Linux, macOS and the Pi.
+
+\subsection{Interface}
+Fig.~\ref{fig:ui} shows the final interface in simulation. A Control tab shows the P\&ID with
+zoom and pan; sensors are a dot (green normal, red out of range, hollow no recent data) with
+their value, actuators a label with their state. In edit mode, devices are dragged on their
+symbol and dialogs set wiring, formula, unit and range. A Live data tab lists every sensor with a
+60\,s trend and the recorded tests (View, CSV); a Visualization tab holds graphs over five minutes;
+a Checklist tab holds the pre-test steps. The top bar shows ``Simulated data'', the connection
+state, the recording timer, Start/Stop test and the Emergency stop. The browser sends a heartbeat
+every 4\,s, considers the server lost after 10\,s, disables commands and reconnects with back-off.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.92\textwidth]{shot_control.png}\\[6pt]
+\includegraphics[width=0.92\textwidth]{shot_data.png}
+\caption{Final interface during test ``Cold flow 01'' (simulation). Top: Control tab, P\&ID with
+three sensors and three actuators; the main oxidizer valve was commanded OPEN. Bottom: Live data
+tab with live values, normal ranges and the test being recorded.}
+\label{fig:ui}
+\end{figure}
+
+\subsection{Process and version control}
+The repository is on GitHub. Each task is a short branch from \code{main}; nobody pushes to
+\code{main}; every pull request is reviewed and squash-merged, with titles in the form
+\code{type(scope): description}. A GitHub Actions workflow runs Ruff, Prettier and pytest on
+Python~3.11 for every pull request, and Dependabot keeps dependencies current. Every change on
+\code{main} came through a reviewed pull request (\#1 to \#27, of which 10 are dependency
+updates); the database and visualisation branches were merged in PRs \#22, \#26 and \#27, and
+test recording in PR \#28.
+
+%=====================================================================
+\section{Testing and Results}\label{sec:tests}
+%=====================================================================
+\subsection{Method and environment}
+\textbf{Automated tests.} 233 pytest~\cite{pytest} tests in 15 files. Each creates a fresh application in a
+temporary directory with one user and drives it through the FastAPI test client over HTTP and
+WebSocket; the acquisition worker is tested with fake queues and a fake clock.
+
+\textbf{Black-box scenarios.} A script starts the real server (\code{python -m khaleesi}, one
+Uvicorn worker, \code{KHALEESI\_ACQUISITION=simulate}) on an empty data directory, creates
+one account, and drives it with \code{httpx} and \code{websockets} like a set of browsers.
+The screenshots were taken with headless Chrome against the same server. Everything ran on a
+Linux virtual machine (Python 3.13) over loopback, on the final code, on 13 December 2026 at
+08:40 Korea time (KST), that is 12 December 23:40 UTC: the server stores and exports every
+timestamp in UTC, which is why the CSV below shows 12 December. The
+Raspberry Pi and real sensors were not used, so timings are the software overhead only.
+
+\subsection{Automated test results}
+All 233 tests pass in 23\,s, with 93\% statement coverage of the server (Table~\ref{tab:auto}).
+Uncovered code is mostly the start-up entry point and the account-creation tool, and the process
+start/stop of \code{acquisition.py} (84\%). Ruff reports no issue.
+
+\begin{table}[!htbp]
+\caption{Automated tests (final version)}
+\label{tab:auto}
+\centering\footnotesize
+\begin{tabularx}{\textwidth}{@{}Y r r l@{}}
+\toprule
+Test file (main area) & Tests & Pass & Module coverage \\
+\midrule
+test\_settings (sensor/actuator settings) & 43 & 43 & device\_store 100\% \\
+test\_auth (login, sessions, throttling) & 33 & 33 & auth 100\% \\
+test\_acquisition (sampling, status) & 22 & 22 & acquisition 84\% \\
+test\_workspace (tabs, E-stop, P\&ID) & 20 & 20 & app 100\% \\
+test\_formula (safe formulas) & 15 & 15 & formula 96\% \\
+test\_tabs, test\_checklist & 27 & 27 & tabs, checklist 100\% \\
+test\_devices, test\_actuators & 26 & 26 & devices, actuators 100\% \\
+test\_bench (P\&ID upload) & 12 & 12 & bench 100\% \\
+test\_recordings, test\_measurements, test\_readings & 25 & 25 & recordings 98\%, measurements 100\% \\
+test\_events, test\_commands & 10 & 10 & events 89\%, commands 97\% \\
+\midrule
+Total & 233 & 233 & package 93\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Normal workflow: record a test (UC-02, UC-03)}
+\textbf{Input.} Three analog sensors are configured: PT-01 (channel 0, formula \code{x * 25},
+bar, range 0--50), TT-01 (channel 1, \code{(x - 0.5) * 100}, \textdegree C, 15--30) and PT-02
+without a channel; two valves on GPIO 17 and 27. One screen is connected. The operator starts test
+``Cold flow 01'', commands the main valve OPEN, waits 10\,s, stops the test and exports the CSV.
+
+\textbf{Expected.} The command is accepted and every screen shows OPEN; telemetry arrives every
+100\,ms; about 20 values per wired sensor are stored (2\,Hz $\times$ 10\,s) and attached to the
+test, converted by their formulas and inside their ranges; PT-02 is reported \code{invalid}
+without disturbing the others; the CSV has one row per stored value with millisecond time,
+sensor and unit.
+
+\textbf{Actual.} HTTP 200 with state OPEN and one \code{actuator\_updated} event. 127
+\code{sensor\_readings} events, period median 100.2\,ms (95th percentile 100.7\,ms). The test
+holds 20 values of PT-01 (35.37--37.58\,bar) and 20 of TT-01 (24.78--25.87\,\textdegree C), both
+inside their ranges. PT-02 is reported \code{\{raw: null, value: null, status: "invalid"\}}.
+The export is \code{text/csv} with header \code{time\_utc, epoch\_s, sensor, value, unit} and
+40 rows, e.g.\ \code{2026-12-12T23:40:31.300+00:00, 1797118831.300, PT-01 tank, 37.408, bar}.
+The same workflow through the interface is shown in Fig.~\ref{fig:ui}. \textbf{Verdict: pass}
+(FR-03, FR-04, NFR-03; FR-01 at the revised rate).
+
+\subsection{Invalid-input and failure scenarios}
+Table~\ref{tab:fail} gives the failure cases run on the live server. In each one we also checked
+that the stored state did not change; for example, after the invalid command the valve was still
+OPEN, and after the emergency stop both valves were back to their default CLOSED.
+
+\begin{table}[!htbp]
+\caption{Invalid-input and failure scenarios on the running server (input, expected and actual result)}
+\label{tab:fail}
+\centering\footnotesize
+\begin{tabularx}{\textwidth}{@{}l Y Y Y l@{}}
+\toprule
+ID & Input & Expected & Actual (evidence) & Verdict \\
+\midrule
+F-1 & Command \code{EXTENDED} on a valve & 422, state unchanged & 422 ``This state is not valid for this actuator''; valve still OPEN & Pass \\
+F-2 & Sensor formula \code{\_\_import\_\_('os').system('ls')} & Refused, nothing executed & 422 ``formula: Use only x, numbers, + - * / and parentheses.''; sensor not created & Pass \\
+F-3 & New valve on GPIO 17, already used & 409 with the conflicting device & 409 ``pin: GPIO 17 is already used by Main oxidizer valve.'' & Pass \\
+F-4 & Start a second test while one is recording & 409, first test unaffected & 409 ``A test is already being recorded'' & Pass \\
+F-5 & Export test 999 (does not exist) & 404 & 404 & Pass \\
+F-6 & 10 identical commands sent at once to one valve & No overlapping operation; others refused & 3$\times$200, 7$\times$409; final state equals target & Pass \\
+F-7 & Sensor with no channel during acquisition & Flagged invalid, other sensors unaffected & \code{status: "invalid"} each batch; PT-01 and TT-01 normal & Pass \\
+F-8 & \code{/api/devices}, \code{/api/tests}, \code{/api/readings}, \code{POST /api/emergency-stop} without session & 401 & 401, 401, 401, 401 & Pass \\
+F-9 & WebSocket with a valid cookie but \code{Origin: evil.example} & Handshake refused & Refused (\code{InvalidStatus}) & Pass \\
+F-10 & Emergency stop with the main valve OPEN & All actuators to default state & 200; both valves CLOSED, event sent & Pass \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+In F-6, three requests succeeded because each arrived after the previous one had finished; what
+matters is that no two operations on the same device overlapped. Automated tests cover the cases
+that cannot be triggered from outside: a device file write failure releases the device and sends
+no event; a corrupted \code{devices.json} stops the server instead of being overwritten; a formula
+that divides by zero or overflows gives \code{invalid}; a storage failure in the worker is logged
+and the readings continue.
+
+\subsection{Performance}
+Over 100 alternating commands with one screen connected, the HTTP round trip had a median of
+2.8\,ms (95th percentile 3.3\,ms) and the event reached the screen in a median of 2.2\,ms, far
+below the 500\,ms allowed for the display (FR-05). In our 9~December measurements with 50
+screens, the last screen got the event in a median of 4.2\,ms. These numbers say nothing about the
+time for a valve to move, nor about the Pi or the Wi-Fi.
+
+\subsection{Traceability}
+Table~\ref{tab:trace} connects each requirement to the rule in the code that enforces it and to
+the test that proves it, as recommended in the guidelines.
+
+\begin{table}[!htbp]
+\caption{Requirement $\rightarrow$ enforcing code $\rightarrow$ evidence}
+\label{tab:trace}
+\centering\footnotesize
+\begin{tabularx}{\textwidth}{@{}l Y Y@{}}
+\toprule
+Req. & Enforced by & Proved by \\
+\midrule
+FR-01 & \code{Worker.run}, \code{SAMPLE\_PERIOD\_S} & test\_acquisition; S1 (100.2\,ms) \\
+FR-02 & \code{ALLOWED\_STATES}, \code{\_exclusive} & test\_commands; F-1, F-6 \\
+FR-03 & \code{idx\_one\_open\_test}, \code{/api/tests} & test\_recordings; S1, F-4 \\
+FR-04 & \code{DeviceStore} rules under lock & test\_settings; F-3 \\
+FR-05 & \code{actuator\_updated} event & test\_events; S1 \\
+NFR-01 & \code{CurrentUser}, origin check & test\_auth; F-8, F-9 \\
+NFR-03 & CSV export, \code{timespec=ms} & test\_recordings; S1 \\
+NFR-05 & \code{read\_raw}, per-tab P\&ID & test\_bench, test\_workspace \\
+Safety & \code{formula.\_parse} whitelist & test\_formula; F-2 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%=====================================================================
+\section{Technical Challenges}
+%=====================================================================
+\textbf{1. The interface and the server did not speak the same API.} \emph{Problem:} the
+front end was developed faster than the server and called routes that did not exist
+(\code{/api/tabs}, \code{/api/sensor-types}, per-tab P\&IDs, checklist, emergency stop), and sent
+settings (unit, range, channel, pin) that the server silently dropped. Each side's own tests
+passed. \emph{Diagnosis:} our black-box script of 9~December called, with a valid session, every
+route the interface uses at start-up; five answered 404 and the interface was stuck in a
+reconnect loop. \emph{Change:} we implemented the missing routes and fields in PR \#27 and added
+workspace and settings tests (63 in total) for the routes and fields the interface uses; the
+screenshots of Fig.~\ref{fig:ui} were taken with the real interface on the real server. \emph{Lesson:} a shared route list
+written at design time and one end-to-end test would have caught it on the first pull request.
+
+\textbf{2. Keeping the display from slowing the acquisition.} \emph{Problem:} the server runs
+on one event loop that also serves every screen; sampling there would make the rate depend on the
+number of screens. \emph{Diagnosis:} the November design (UML activity diagram 05) already asked for a
+separate worker, but left open how it would reach the screens. \emph{Change:} a separate process
+with the \code{spawn} method, a bounded queue with \code{put\_nowait} (drop the display batch,
+never block), and a forwarding task that waits on the queue in a thread. The measured period
+stayed at 100.2\,ms with screens connected.
+
+\textbf{3. Merging three parallel branches.} \emph{Problem:} the database branch (\#22) and the
+visualisation branch (\#26, 22 files, $\sim$1\,950 lines) both changed \code{device\_store.py},
+\code{database.py} and the sensor model, while \code{main} had moved to user tabs (\#21).
+\emph{Change:} we merged in order (database, graphs, then one integration PR \#27), and kept the tests of every branch passing. Two sensor
+identities remained (text in JSON, integer in SQLite); \code{MeasurementStore} reconciles them
+by name. \emph{Limitation:} renaming a sensor starts a new series.
+
+\textbf{4. Letting users type formulas safely.} \emph{Problem:} each sensor needs its own
+calibration, but a formula field evaluated with \code{eval} is remote code execution on the Pi.
+\emph{Change:} syntax-tree whitelist and our own evaluator (Section~\ref{sec:algo}), checked when the
+sensor is saved \emph{and} when it is read; scenario F-2 shows the attack refused.
+
+\textbf{5. Showing a state we cannot measure.} \emph{Problem:} the requirement asked for an
+Error state and a confirmed position, which need feedback. \emph{Change:} we kept the commanded
+state, labelled it as such, and designed the verified command (Pending, Confirmed, Failed,
+Timed out) for when the hardware adapter exists, rather than display a state we did not know.
+
+\textbf{6. Schedule.} The repository was restarted on 9~November to set up reviews, CI and
+contribution rules for six people, which moved the design milestone by one week; MFA, real I/O
+and the 100\,Hz target were deferred to keep a reliable core.
+
+\textbf{Known limitations.} No physical I/O: \code{read\_raw} is a stub and no GPIO output is
+driven, so the system has only been run in simulation. Acquisition is 10\,Hz, storage 2\,Hz
+(NFR-02 not verified). No interlock rules, MFA or roles; all accounts have the same rights.
+Sessions are in memory: a restart logs everyone out and only one web worker is supported. Not yet
+validated on the Raspberry Pi over Wi-Fi, nor in Firefox and Edge. The prototype must not be used
+on a real stand in this form.
+
+%=====================================================================
+\section{Conclusion}
+%=====================================================================
+\textbf{What works now.} An operator can sign in, build tabs, load the P\&ID of the stand, place
+and wire valves, cylinders and sensors, give each sensor a formula and a normal range, command
+actuators, follow live values and graphs on several screens at once, record a test and export it
+as CSV, all in simulation and without restarting the server. Acquisition runs in its own process
+at a steady 10\,Hz, invalid input is refused without side effects, and 233 tests with 93\%
+coverage back it. Objectives O1, O2, O3 and O5 are met; O4 is met at a reduced rate.
+
+\textbf{What remains incomplete.} Real hardware drivers, feedback-verified commands with an
+Error state, interlock rules, the 100\,Hz/8-channel performance target, MFA and roles, and
+validation on the Pi.
+
+\textbf{Most useful next improvement.} Implement \code{read\_raw} for the Pi's ADC and a GPIO
+output driver behind the same interface, then the verified command loop of our design (command
+Confirmed only by fresh feedback equal to the target). It turns Khaleesi from a simulator into a
+tool that can be trusted on a cold-flow test with LEDs, and it is the prerequisite for interlock
+rules and for measuring NFR-02 on the real target.
+
+%=====================================================================
+\FloatBarrier
+\begin{thebibliography}{99}
+\footnotesize
+\bibitem{labview} National Instruments, ``LabVIEW.'' [Online]. Available: \url{https://www.ni.com/en/shop/labview.html}
+\bibitem{openmct} NASA Ames Research Center, ``Open MCT: Open Mission Control Technologies.'' [Online]. Available: \url{https://nasa.github.io/openmct/}
+\bibitem{grafana} Grafana Labs, ``Grafana documentation.'' [Online]. Available: \url{https://grafana.com/docs/grafana/latest/}
+\bibitem{epics} ``EPICS -- Experimental Physics and Industrial Control System.'' [Online]. Available: \url{https://epics-controls.org/}
+\bibitem{fastapi} S. Ram\'irez, ``FastAPI.'' [Online]. Available: \url{https://fastapi.tiangolo.com/}
+\bibitem{uvicorn} Encode, ``Uvicorn: an ASGI web server.'' [Online]. Available: \url{https://www.uvicorn.org/}
+\bibitem{pydantic} Pydantic Services, ``Pydantic documentation.'' [Online]. Available: \url{https://docs.pydantic.dev/}
+\bibitem{ws} I. Fette and A. Melnikov, ``The WebSocket protocol,'' IETF RFC 6455, Dec. 2011.
+\bibitem{argon2} A. Biryukov, D. Dinu, D. Khovratovich and S. Josefsson, ``Argon2 memory-hard function for password hashing and proof-of-work applications,'' IETF RFC 9106, Sep. 2021.
+\bibitem{sqlite} ``SQLite.'' [Online]. Available: \url{https://www.sqlite.org/}
+\bibitem{pyast} Python Software Foundation, ``ast --- Abstract syntax trees,'' Python 3 documentation. [Online]. Available: \url{https://docs.python.org/3/library/ast.html}
+\bibitem{mp} Python Software Foundation, ``multiprocessing --- Process-based parallelism,'' Python 3 documentation. [Online]. Available: \url{https://docs.python.org/3/library/multiprocessing.html}
+\bibitem{pytest} ``pytest documentation.'' [Online]. Available: \url{https://docs.pytest.org/}
+\bibitem{uml} Object Management Group, ``OMG Unified Modeling Language (UML), version 2.5.1,'' Dec. 2017.
+\bibitem{owasp} OWASP Foundation, ``Authentication cheat sheet.'' [Online]. Available: \url{https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html}
+\bibitem{rpi} Raspberry Pi Ltd., ``Raspberry Pi 5 documentation.'' [Online]. Available: \url{https://www.raspberrypi.com/documentation/}
+\end{thebibliography}
+
+\clearpage
+\appendix
+\section{Additional UML diagrams}
+The diagrams follow UML 2.5.1~\cite{uml}; editable draw.io sources are delivered with the
+UML pack. The component, use-case and class diagrams are in the main text
+(Figs.~\ref{fig:comp}, \ref{fig:uc} and \ref{fig:class}). Fig.~\ref{fig:seq} is unchanged since
+November and still matches \code{commands.py}; the emergency stop follows the same path for every
+actuator. Fig.~\ref{fig:dep} was redrawn to include the acquisition process.
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\textwidth]{03_command_sequence.pdf}
+\caption{Sequence diagram of an actuator command. The answer means ``requested state stored and
+pushed to every screen'', not ``actuator moved''.}
+\label{fig:seq}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\input{fig_deploy.tex}
+\caption{Updated deployment diagram: the Raspberry Pi~5 is its own Wi-Fi access point and runs one
+Uvicorn worker and the acquisition process it spawns; HTTPS on port 443. The test-stand I/O is
+planned (dashed). This deployment is configured in \code{deploy/} but not yet validated on the Pi.}
+\label{fig:dep}
+\end{figure}
+
+\section{Reproducing the results}
+From the repository root, with Python 3.11 or newer:
+\begin{lstlisting}[language=bash]
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt -r requirements-dev.txt
+python -m pytest tests                  # 233 tests
+python -m khaleesi.create_user operator
+KHALEESI_COOKIE_SECURE=false \
+KHALEESI_ACQUISITION=simulate python -m khaleesi
+# open http://127.0.0.1:8000
+\end{lstlisting}
+
+\section{Team organisation}
+\begin{tabularx}{\textwidth}{@{}l Y@{}}
+\toprule
+Area & Members and responsibilities \\
+\midrule
+Front end & Annaelle Hennequin, Alya Bilenser, Konstantinos Mystakidis: interface, tabs, P\&ID editor \\
+Back end & Antoine Portelance: server, commands, authentication, acquisition, integration \\
+Visualisation & Louis Penel: live graphs, recorded-test view \\
+Database & Constant Pacaud: schema, sensors, tests, measurements \\
+All & Testing, code review, version control \\
+\bottomrule
+\end{tabularx}
+
+\end{document}

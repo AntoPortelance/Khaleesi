@@ -42,6 +42,10 @@ CREATE TABLE IF NOT EXISTS measurements (
 
 CREATE INDEX IF NOT EXISTS idx_measurements_test
     ON measurements (test_id, sensor_id, timestamp);
+
+-- At most one test is being recorded: every open test has the same value here.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_one_open_test
+    ON tests ((ended_at IS NULL)) WHERE ended_at IS NULL;
 """
 
 _SELECT_TEST = (
@@ -53,6 +57,10 @@ _SELECT_TEST = (
 
 class UserExistsError(Exception):
     """The requested username is already taken."""
+
+
+class TestRunningError(Exception):
+    """Another test is already being recorded."""
 
 
 class Database:
@@ -131,13 +139,22 @@ class Database:
     # --- Tests ---
 
     def create_test(self, name: str, operator_id: int, started_at: str) -> dict:
-        """The id is generated. An unknown operator_id raises sqlite3.IntegrityError."""
-        with self._transaction() as connection:
-            cursor = connection.execute(
-                "INSERT INTO tests (name, operator_id, started_at) VALUES (?, ?, ?)",
-                (name, operator_id, started_at),
-            )
-            return self._select_test(connection, cursor.lastrowid)
+        """Opens a test; its id is generated.
+
+        Raises TestRunningError while another test is open, and sqlite3.IntegrityError for
+        an unknown operator_id.
+        """
+        try:
+            with self._transaction() as connection:
+                cursor = connection.execute(
+                    "INSERT INTO tests (name, operator_id, started_at) VALUES (?, ?, ?)",
+                    (name, operator_id, started_at),
+                )
+                return self._select_test(connection, cursor.lastrowid)
+        except sqlite3.IntegrityError as error:
+            if "idx_one_open_test" in str(error):
+                raise TestRunningError(name) from error
+            raise
 
     def end_test(self, test_id: int, ended_at: str) -> dict | None:
         """Closes a test. A test that is already closed keeps its original end time."""
@@ -151,6 +168,12 @@ class Database:
     def get_test(self, test_id: int) -> dict | None:
         with self._transaction() as connection:
             return self._select_test(connection, test_id)
+
+    def open_test(self) -> dict | None:
+        """The test being recorded, or None."""
+        with self._transaction() as connection:
+            row = connection.execute(f"{_SELECT_TEST} WHERE tests.ended_at IS NULL").fetchone()
+        return dict(row) if row else None
 
     def list_tests(self) -> list[dict]:
         with self._transaction() as connection:
